@@ -50,7 +50,10 @@ private:
     void loadBattery();
     double frameSeconds() const;
 
-    Host host_;
+    // 进程级单例（见 engine.cpp 的 engineHost()）：核心里的 GBA/GB 是静态单例，
+    // 会一直缓存这个地址，所以它绝不能是 Engine 的普通成员——否则关掉游戏、
+    // Engine 析构之后指针就成了野指针，下次 loadRom 在 CPUReset 里必崩。
+    Host& host_;
     Emulator* emu_ = nullptr;
     bool isGb_ = false;
     int width_ = 240;

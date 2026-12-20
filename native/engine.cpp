@@ -41,6 +41,13 @@ namespace vbam {
 
 Engine* g_engine = nullptr;
 
+// 唯一的 Host 实例：地址在整个进程生命周期内不变，静态的 GBA/GB 才敢一直引用它
+Host& engineHost()
+{
+    static Host host;
+    return host;
+}
+
 namespace {
 
 Host* g_host = nullptr;
@@ -91,6 +98,7 @@ Emulator* currentEmulator()
 }
 
 Engine::Engine()
+    : host_(engineHost())
 {
     g_engine = this;
     g_host = &host_;

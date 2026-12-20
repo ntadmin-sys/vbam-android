@@ -233,3 +233,13 @@ SELECT / START 从「夹在十字键和 AB 中间竖着堆」改成「上移一�
 
 角标里的 `A <n>ms` 就是当下的积压量，正常应该稳定在 60–120ms 之间。
 
+## 0.9：修「打开游戏闪退」的野指针
+
+tombstone 落在 `Emulator::systemGetClock()+8 ← GBA::CPUReset()+17940 ← Engine::loadRom() ← nativeLoad`，`fault addr` 是一串明显的垃圾值，典型的 use-after-free。
+
+根因：核心里的 `GBA`/`GB` 是进程级静态单例（`CurrentGBA()` 里的 `static GBA*`），构造时缓存了 `&engine->host()`。而 `Host` 原本是 `Engine` 的**普通成员**——退出游戏、`Engine` 析构之后这块内存被释放，静态单例仍拿着旧地址；下次打开 ROM，`CPUReset()` 里 `lastTime = systemGetClock()` 一读就崩。桌面自测程序只加载一次，所以从来没暴露。
+
+改法：`Host` 改成进程级单例（`engineHost()` 里的 function-local static），地址在整个进程里恒定，静态 `GBA`/`GB` 引用它永远安全。顺带保证了 `SetEmulatorHost()` 注册给核心全局的那份指针也不会悬空。
+
+本地可复现/可回归：`VBAM_RELOAD=1 ./vbamcli <rom>` —— 装载→跑 20 帧→销毁引擎→再新建引擎重装。修之前必 SIGSEGV（exit 139），修之后 GBA / GB 两轮都正常。
+

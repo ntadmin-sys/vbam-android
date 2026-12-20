@@ -65,3 +65,7 @@
 6462	6811	1797737351560659000	libvbamhost.a	4409e35e65f439c9
 5266	8496	1797737353348407000	CMakeFiles/vbamcore_jni.dir/android_audio.cpp.o	664cb35a4df2ea6b
 8499	9245	1797737354088951000	/home/user/Doubao/chats/38461262359178754/vbam-android/app/build/intermediates/cxx/Debug/4x3u5b5n/obj/armeabi-v7a/libvbamcore.so	21b1bc034fe2a047
+123	2676	1797738029987512000	CMakeFiles/vbamcore_jni.dir/jni_bridge.cpp.o	9e62fb1d270321a5
+122	2919	1797738030231553000	CMakeFiles/vbamhost.dir/engine.cpp.o	9c6a6b38fbd8fa93
+2920	3130	1797738030386279000	libvbamhost.a	4409e35e65f439c9
+3131	3685	1797738031005682000	/home/user/Doubao/chats/38461262359178754/vbam-android/app/build/intermediates/cxx/Debug/4x3u5b5n/obj/armeabi-v7a/libvbamcore.so	21b1bc034fe2a047

@@ -1,6 +1,8 @@
 // 桌面自测程序：证明「去掉 wx/Qt 之后核心仍能出画面」。
 // 用法: vbamcli <rom> [帧数] [输出.ppm]
 #include <chrono>
+#include <cstdlib>
+#include <memory>
 #include <cstdio>
 #include <cstdlib>
 #include <thread>
@@ -16,6 +18,28 @@ int main(int argc, char** argv)
     }
     const int frames = argc > 2 ? std::atoi(argv[2]) : 120;
     const char* out = argc > 3 ? argv[3] : "frame.ppm";
+
+    // VBAM_RELOAD=1：装载 → 跑几帧 → 销毁 → 再新建引擎重装一次。
+    // 这是为了复现「静态 GBA/GB 缓存了已析构 Engine 的 Host 地址」那类野指针崩溃。
+    if (std::getenv("VBAM_RELOAD") != nullptr) {
+        for (int round = 0; round < 2; ++round) {
+            auto e = std::make_unique<vbam::Engine>();
+            if (!e->loadRom(argv[1], "", "")) {
+                std::fprintf(stderr, "reload round %d: load failed\n", round);
+                return 1;
+            }
+            e->start();
+            const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(20);
+            while (e->host().frameSeq() < 20ull && std::chrono::steady_clock::now() < until)
+                std::this_thread::sleep_for(std::chrono::milliseconds(2));
+            e->stop();
+            std::printf("reload round %d ok: frames=%llu audio-calls=%llu peak=%llu\n", round,
+                        static_cast<unsigned long long>(e->host().frameSeq()),
+                        static_cast<unsigned long long>(vbam::audioStats().calls.load()),
+                        static_cast<unsigned long long>(vbam::audioStats().peak.load()));
+        }
+        return 0;
+    }
 
     vbam::Engine engine;
     if (!engine.loadRom(argv[1], "", "")) {
