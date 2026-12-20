@@ -33,6 +33,7 @@ bool startAudio(int sampleRate);
 void stopAudio();
 bool audioRunning();
 std::string audioStatus();
+bool coreSoundDriverReady();
 }  // namespace vbam
 
 extern "C" {
@@ -131,6 +132,53 @@ Java_com_vbam_player_NativeCore_nativeSetButtons(JNIEnv*, jobject, jlong handle,
 }
 
 JNIEXPORT void JNICALL
+Java_com_vbam_player_NativeCore_nativeSetVolume(JNIEnv*, jobject, jlong handle, jfloat v)
+{
+    if (auto* e = engineFrom(handle)) e->setVolume(v);
+}
+
+JNIEXPORT void JNICALL
+Java_com_vbam_player_NativeCore_nativeSetRtc(JNIEnv*, jobject, jlong handle, jboolean on)
+{
+    if (auto* e = engineFrom(handle)) e->setRtcEnabled(on == JNI_TRUE);
+}
+
+JNIEXPORT void JNICALL
+Java_com_vbam_player_NativeCore_nativeSetSaveType(JNIEnv*, jobject, jlong handle, jint type,
+                                                  jint flashSize)
+{
+    if (auto* e = engineFrom(handle)) e->setSaveTypeOverride(type, flashSize);
+}
+
+JNIEXPORT void JNICALL
+Java_com_vbam_player_NativeCore_nativeSetGbPalette(JNIEnv*, jobject, jlong handle, jint index)
+{
+    if (auto* e = engineFrom(handle)) e->setGbPalette(index);
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_vbam_player_NativeCore_nativeCheatsAdd(JNIEnv* env, jobject, jlong handle, jint kind,
+                                                jstring code, jstring desc)
+{
+    auto* e = engineFrom(handle);
+    if (!e) return JNI_FALSE;
+    return e->addCheat(kind, jstr(env, code), jstr(env, desc)) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT void JNICALL
+Java_com_vbam_player_NativeCore_nativeCheatsClear(JNIEnv*, jobject, jlong handle)
+{
+    if (auto* e = engineFrom(handle)) e->clearCheats();
+}
+
+JNIEXPORT jint JNICALL
+Java_com_vbam_player_NativeCore_nativeCheatsCount(JNIEnv*, jobject, jlong handle)
+{
+    auto* e = engineFrom(handle);
+    return e ? e->cheatCount() : 0;
+}
+
+JNIEXPORT void JNICALL
 Java_com_vbam_player_NativeCore_nativeSetSpeed(JNIEnv*, jobject, jlong handle, jint percent)
 {
     if (auto* e = engineFrom(handle)) e->setSpeedPercent(percent);
@@ -205,6 +253,13 @@ Java_com_vbam_player_NativeCore_nativeStopAudio(JNIEnv*, jobject)
 }
 
 // "ok:<rate>:<queuedBytes>:<streamState>" 或 "err:<openResult>:<lastError>"
+// 核心侧声音驱动是否就位（0 = 走的是空驱动，必然静音）
+JNIEXPORT jint JNICALL
+Java_com_vbam_player_NativeCore_nativeCoreAudioReady(JNIEnv*, jobject)
+{
+    return vbam::coreSoundDriverReady() ? 1 : 0;
+}
+
 // 丢弃积压的音频（抖动缓冲收敛用）
 JNIEXPORT void JNICALL
 Java_com_vbam_player_NativeCore_nativeDropAudio(JNIEnv*, jobject, jint bytes)

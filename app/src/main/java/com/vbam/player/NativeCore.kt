@@ -29,6 +29,14 @@ object NativeCore {
     external fun nativePlayTestTone(ms: Int)
     external fun nativeTakePeak(): Int
     external fun nativeDropAudio(bytes: Int)
+    external fun nativeCoreAudioReady(): Int
+    external fun nativeSetVolume(handle: Long, volume: Float)
+    external fun nativeSetRtc(handle: Long, on: Boolean)
+    external fun nativeSetSaveType(handle: Long, type: Int, flashSize: Int)
+    external fun nativeSetGbPalette(handle: Long, index: Int)
+    external fun nativeCheatsAdd(handle: Long, kind: Int, code: String, desc: String): Boolean
+    external fun nativeCheatsClear(handle: Long)
+    external fun nativeCheatsCount(handle: Long): Int
 }
 
 /** 与核心内部位序一致的按键掩码（VBA 传统掩码）。 */

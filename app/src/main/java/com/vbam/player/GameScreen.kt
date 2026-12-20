@@ -1,9 +1,14 @@
 package com.vbam.player
 
 import android.app.Activity
+import android.content.ContentValues
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.pm.ActivityInfo
+import android.graphics.Bitmap
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -18,10 +23,18 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.focusable
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -32,6 +45,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.nio.ByteBuffer
 
 /** 从一个 Context 往上找 Activity（LocalContext 可能被包装过）。 */
 fun Context.findActivity(): Activity? {
@@ -56,8 +70,13 @@ fun GameScreen(
     val activity = remember(context) { context.findActivity() }
 
     // 打开 ROM：ViewModel 里只做一次，旋转屏幕不会重开
+    val cheats = remember(context) { CheatStore(context) }
+
     val session by produceState<Session?>(vm.session, rom) {
-        value = vm.session ?: withContext(Dispatchers.IO) { vm.open(rom) }
+        val st = store.value
+        value = vm.session ?: withContext(Dispatchers.IO) {
+            vm.open(rom, st, cheats.cheats.toList())
+        }
     }
 
     val s = session
@@ -76,6 +95,8 @@ fun GameScreen(
     var toast by remember { mutableStateOf("") }
     var fps by remember { mutableIntStateOf(0) }
     var audioRaw by remember { mutableStateOf("") }
+    var showCheats by remember { mutableStateOf(false) }
+    val focus = remember { FocusRequester() }
 
     // 前后台：只暂停/恢复，不销毁；销毁发生在退出或 ViewModel 清理时
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -111,9 +132,21 @@ fun GameScreen(
         }
     }
 
-    LaunchedEffect(settings.fastForward) {
-        NativeCore.nativeSetSpeed(s.handle, if (settings.fastForward) 0 else 100)
+    // 速度：快进开关优先，否则用设置里的档位
+    LaunchedEffect(settings.fastForward, settings.speed) {
+        NativeCore.nativeSetSpeed(s.handle, if (settings.fastForward) 0 else settings.speed)
     }
+
+    LaunchedEffect(settings.volume) {
+        NativeCore.nativeSetVolume(s.handle, settings.volume)
+    }
+
+    LaunchedEffect(settings.gbPalette) {
+        NativeCore.nativeSetGbPalette(s.handle, settings.gbPalette)
+    }
+
+    // 物理手柄/键盘：把焦点拿到画面上，按键直接翻成 PAD 掩码
+    LaunchedEffect(s.handle) { runCatching { focus.requestFocus() } }
 
     LaunchedEffect(settings.showFps) {
         var last = NativeCore.nativeFrameSeq(s.handle)
@@ -130,7 +163,8 @@ fun GameScreen(
         while (isActive) {
             val peak = NativeCore.nativeTakePeak()
             val queued = NativeCore.nativeAudioQueued()
-            audioRaw = "${if (vm.audio.isRunning) "on" else "off"}:$queued:$peak"
+            val ready = NativeCore.nativeCoreAudioReady()
+            audioRaw = "${if (vm.audio.isRunning) "on" else "off"}:$queued:$peak:$ready"
             // 泵没跑起来就再试（比如 AudioTrack 初始化被系统拒了一次）
             if (!vm.audio.isRunning) vm.audio.restartIfNeeded()
             delay(400)
@@ -144,7 +178,14 @@ fun GameScreen(
         }
     }
 
-    BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
+    BoxWithConstraints(
+        Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+            .focusRequester(focus)
+            .focusable()
+            .onKeyEvent { ev -> handlePadKey(ev.type, ev.key, pad) },
+    ) {
         // 竖屏：画面独占上半部分，手柄落在下半部分，两者不重叠
         val portrait = maxWidth < maxHeight
         val emulatorView = @Composable { m: Modifier ->
@@ -249,6 +290,10 @@ fun GameScreen(
             }
         }
 
+        if (showCheats) {
+            CheatsDialog(store = cheats, onDismiss = { showCheats = false })
+        }
+
         if (toast.isNotEmpty()) {
             Surface(
                 Modifier.align(Alignment.Center),
@@ -274,7 +319,7 @@ fun GameScreen(
             ) {
                 Text("即时存档", style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(8.dp))
-                for (slot in 0..3) {
+                for (slot in 0..9) {
                     Row(
                         Modifier.fillMaxWidth().padding(vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -324,6 +369,19 @@ fun GameScreen(
                 }
 
                 HorizontalDivider(Modifier.padding(vertical = 12.dp))
+
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("金手指", Modifier.weight(1f))
+                    OutlinedButton(onClick = { showCheats = true }) {
+                        Text("${cheats.cheats.count { it.enabled }}/${cheats.cheats.size}")
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("截图", Modifier.weight(1f))
+                    OutlinedButton(onClick = {
+                        toast = saveScreenshot(context, s)?.let { "已保存到相册：$it" } ?: "截图失败"
+                    }) { Text("保存到相册") }
+                }
 
                 // 音频自检：直接往环形缓冲塞 1 秒 1kHz 正弦，绕开模拟器核心
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -388,10 +446,58 @@ private fun audioLabel(raw: String): Pair<String, Color>? {
     if (p.size < 3) return null
     val queued = p[1].toIntOrNull() ?: 0
     val peak = p[2].toIntOrNull() ?: 0
+    val ready = p.getOrNull(3)?.toIntOrNull() ?: 1
     val ms = queued * 1000 / (48000 * 4)
+    // D1 = 核心声音驱动已就位，D0 = 核心走空驱动（必然静音），先查这个再看 ♪
     return if (p[0] == "on") {
-        "A ${ms}ms ♪$peak" to Color(0xFF7BD88F)
+        "A ${ms}ms ♪$peak D$ready" to if (ready == 1) Color(0xFF7BD88F) else Color(0xFFFF7A7A)
     } else {
-        "A OFF ♪$peak" to Color(0xFFFF7A7A)
+        "A OFF ♪$peak D$ready" to Color(0xFFFF7A7A)
     }
+}
+
+/** 物理手柄 / 键盘：只处理按下与抬起，其余事件放行。 */
+private fun handlePadKey(type: KeyEventType, key: Key, pad: PadState): Boolean {
+    if (type != KeyEventType.KeyDown && type != KeyEventType.KeyUp) return false
+    val down = type == KeyEventType.KeyDown
+    val bit = when (key) {
+        Key.DirectionUp -> GameKeys.UP
+        Key.DirectionDown -> GameKeys.DOWN
+        Key.DirectionLeft -> GameKeys.LEFT
+        Key.DirectionRight -> GameKeys.RIGHT
+        Key.ButtonA, Key.X -> GameKeys.A
+        Key.ButtonB, Key.Y -> GameKeys.B
+        Key.ButtonL1, Key.ButtonL2 -> GameKeys.L
+        Key.ButtonR1, Key.ButtonR2 -> GameKeys.R
+        Key.ButtonSelect -> GameKeys.SELECT
+        Key.ButtonStart, Key.Enter -> GameKeys.START
+        else -> return false
+    }
+    pad.press(bit, down)
+    return true
+}
+
+/** 把当前帧存成 PNG 放进系统相册（Pictures/VBAM）。 */
+private fun saveScreenshot(context: Context, s: Session): String? {
+    val w = s.width
+    val h = s.height
+    val buf = ByteBuffer.allocateDirect(w * h * 4)
+    if (!NativeCore.nativeCopyFrame(s.handle, buf, w * 4)) return null
+    buf.position(0)
+    val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+    bmp.copyPixelsFromBuffer(buf)
+
+    val name = "vbam-${System.currentTimeMillis()}.png"
+    val values = ContentValues().apply {
+        put(MediaStore.Images.Media.DISPLAY_NAME, name)
+        put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/VBAM")
+        }
+    }
+    val resolver = context.contentResolver
+    val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return null
+    resolver.openOutputStream(uri)?.use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    bmp.recycle()
+    return name
 }

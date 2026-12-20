@@ -89,6 +89,87 @@ fun SettingsScreen(
                 onCheckedChange = { v -> store.update { it.copy(showFps = v) } },
             )
 
+            SectionTitle("声音")
+            SliderRow(
+                title = "音量",
+                value = s.volume,
+                range = 0f..1f,
+                format = { "%.0f%%".format(it * 100) },
+                onChange = { v -> store.update { it.copy(volume = v) } },
+            )
+
+            SectionTitle("运行")
+            Column(Modifier.padding(horizontal = 16.dp)) {
+                Text("速度", style = MaterialTheme.typography.bodyLarge)
+                Spacer(Modifier.height(4.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    SPEED_OPTIONS.forEach { pct ->
+                        FilterChip(
+                            selected = s.speed == pct,
+                            onClick = { store.update { it.copy(speed = pct) } },
+                            label = { Text(if (pct == 0) "不限速" else "$pct%") },
+                        )
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+            }
+            SwitchRow(
+                title = "真实时钟（RTC）",
+                subtitle = "零售卡带没有时钟标记，关掉的话绿宝石这类游戏的时间事件会停",
+                checked = s.rtc,
+                onCheckedChange = { v -> store.update { it.copy(rtc = v) } },
+            )
+
+            SectionTitle("存档")
+            Column(Modifier.padding(horizontal = 16.dp)) {
+                Text("存档类型", style = MaterialTheme.typography.bodyLarge)
+                Spacer(Modifier.height(4.dp))
+                SaveTypeOption.entries.forEach { opt ->
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .selectable(
+                                selected = s.saveType == opt,
+                                role = Role.RadioButton,
+                                onClick = { store.update { it.copy(saveType = opt) } },
+                            )
+                            .padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(selected = s.saveType == opt, onClick = null)
+                        Spacer(Modifier.width(12.dp))
+                        Column {
+                            Text(opt.label, style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                opt.desc,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "改完要重新进入游戏才生效。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            SectionTitle("Game Boy 配色")
+            Column(Modifier.padding(horizontal = 16.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    GB_PALETTE_NAMES.forEachIndexed { index, name ->
+                        FilterChip(
+                            selected = s.gbPalette == index,
+                            onClick = { store.update { it.copy(gbPalette = index) } },
+                            label = { Text(name) },
+                        )
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+            }
+
             SectionTitle("操作")
             SwitchRow(
                 title = "显示虚拟手柄",

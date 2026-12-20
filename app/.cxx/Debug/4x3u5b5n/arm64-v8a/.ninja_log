@@ -69,3 +69,11 @@
 849	4755	1797738025776533000	CMakeFiles/vbamhost.dir/engine.cpp.o	23d359b8cbd362ca
 4757	5043	1797738026007468000	libvbamhost.a	4409e35e65f439c9
 5044	5990	1797738027024331000	/home/user/Doubao/chats/38461262359178754/vbam-android/app/build/intermediates/cxx/Debug/4x3u5b5n/obj/arm64-v8a/libvbamcore.so	62eeb3a406052445
+906	6354	1797738552651019000	CMakeFiles/vbamcore_jni.dir/jni_bridge.cpp.o	1a01520a2f9ca65f
+905	6597	1797738552908887000	CMakeFiles/vbamhost.dir/engine.cpp.o	23d359b8cbd362ca
+6598	6945	1797738553178902000	libvbamhost.a	4409e35e65f439c9
+6946	8197	1797738554507721000	/home/user/Doubao/chats/38461262359178754/vbam-android/app/build/intermediates/cxx/Debug/4x3u5b5n/obj/arm64-v8a/libvbamcore.so	62eeb3a406052445
+853	4650	1797738890946775000	CMakeFiles/vbamcore_jni.dir/jni_bridge.cpp.o	1a01520a2f9ca65f
+852	4999	1797738891179168000	CMakeFiles/vbamhost.dir/engine.cpp.o	23d359b8cbd362ca
+5001	5277	1797738891524295000	libvbamhost.a	4409e35e65f439c9
+5278	6191	1797738892503671000	/home/user/Doubao/chats/38461262359178754/vbam-android/app/build/intermediates/cxx/Debug/4x3u5b5n/obj/arm64-v8a/libvbamcore.so	62eeb3a406052445

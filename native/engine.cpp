@@ -37,9 +37,14 @@ int systemSpeed = 100;
 int emulating = 0;
 uint16_t systemGbPalette[24];
 
+// 核心侧的声音驱动（gbaSound.cpp 全局定义，位于全局命名空间）。
+// 界面上显示它：D0 表示核心走的是 NullSoundDriver（必然静音），D1 才是真在出样本。
+extern std::unique_ptr<SoundDriver> soundDriver;
+
 namespace vbam {
 
 Engine* g_engine = nullptr;
+
 
 // 唯一的 Host 实例：地址在整个进程生命周期内不变，静态的 GBA/GB 才敢一直引用它
 Host& engineHost()
@@ -92,6 +97,11 @@ bool readAll(const std::string& path, std::vector<uint8_t>& out)
 
 }  // namespace
 
+bool coreSoundDriverReady()
+{
+    return ::soundDriver != nullptr;
+}
+
 Emulator* currentEmulator()
 {
     return g_engine ? g_engine->emulator() : nullptr;
@@ -135,11 +145,7 @@ bool Engine::loadRom(const std::string& romPath, const std::string& batteryPath,
         height_ = static_cast<int>(kGBHeight);
         gbBorderOn = false;
         host_.setScreenSize(width_, height_, width_);
-        systemGbPalette[0] = 0x7FFF;
-        systemGbPalette[1] = 0x56B5;
-        systemGbPalette[2] = 0x294A;
-        systemGbPalette[3] = 0x0000;
-        for (int i = 4; i < 24; ++i) systemGbPalette[i] = systemGbPalette[i & 3];
+        applyGbPalette();
 
         GB& gb = CurrentGB();
         if (!gb.gbLoadRom(romPath.c_str())) return false;
@@ -164,10 +170,34 @@ bool Engine::loadRom(const std::string& romPath, const std::string& batteryPath,
 
         // 前端必须做的一步：解析存档类型，否则个别卡带会白屏卡死
         gba.flashDetectSaveType(static_cast<int>(rom.size()));
+
+        // 零售卡带里没有 "FLASH1M_V" / "SRAM_V" / "EEPROM_V" 这些标记串，
+        // 检测函数扫完会给 GBA_SAVE_NONE —— 直接用就等于「这台 GBA 没有存档芯片」，
+        // 游戏写档必然失败（Pokémon 会甩「记录的保存失败了」）。
+        // 这种情况退回 AUTO：运行期按写入地址自动区分 SRAM / FLASH / EEPROM。
+        if (saveTypeOverride_ >= 0) {
+            // 用户在设置里手动指定了存档类型，直接听他的
+            coreOptions.saveType = saveTypeOverride_;
+        } else if (coreOptions.saveType == GBA_SAVE_NONE) {
+            coreOptions.saveType = GBA_SAVE_AUTO;
+            // 大卡带基本都是 128KB(1Mbit) FLASH；64K 存档在 1M 芯片上也是兼容的
+            gba.flashSetSize(rom.size() >= 8u * 1024u * 1024u ? SIZE_FLASH1M : SIZE_FLASH512);
+        }
+        if (flashSizeOverride_ == SIZE_FLASH512 || flashSizeOverride_ == SIZE_FLASH1M)
+            gba.flashSetSize(flashSizeOverride_);
         if (coreOptions.saveType == GBA_SAVE_EEPROM) gba.eepromSetSize(SIZE_EEPROM_512);
+        // 零售卡带里没有 SIIRTC_V 标记，检测不到就永远不开时钟；
+        // 这会让绿宝石这类游戏的时间事件（树果、潮汐、浅滩洞穴）全部失效。
+        if (rtcEnabled_) gba.rtcEnable(true);
+
+        host_.Log(("save: type=" + std::to_string(coreOptions.saveType) + " flash=" +
+                   std::to_string(gba.g_flashSize) + " rom=" + std::to_string(rom.size()))
+                      .c_str());
 
         gba.CPUInit(biosPath.empty() ? nullptr : biosPath.c_str(), !biosPath.empty());
         soundInit();
+        soundSetVolume(volume_);
+        host_.Log(::soundDriver ? "sound: driver installed" : "sound: NULL driver (silent)");
         gba.CPUReset();
         emu_ = &gba;
     }
@@ -175,6 +205,71 @@ bool Engine::loadRom(const std::string& romPath, const std::string& batteryPath,
     emulating = 1;
     loadBattery();
     return true;
+}
+
+void Engine::setVolume(float v)
+{
+    volume_ = v < 0.f ? 0.f : (v > 1.f ? 1.f : v);
+    soundSetVolume(volume_);
+}
+
+// 4 色 GB 调色板：0 经典绿 1 灰阶 2 高对比黑白 3 琥珀
+namespace {
+struct GbPalettePreset {
+    const char* name;
+    uint16_t colors[4];
+};
+const GbPalettePreset kGbPalettes[] = {
+    {"经典绿", {0x7FFF, 0x56B5, 0x294A, 0x0000}},
+    {"灰阶", {0x7FFF, 0x5AD6, 0x39CE, 0x1084}},
+    {"高对比", {0x7FFF, 0x5294, 0x2108, 0x0000}},
+    {"琥珀", {0x7FFF, 0x7E80, 0x5180, 0x2080}},
+};
+constexpr int kGbPaletteCount = static_cast<int>(sizeof(kGbPalettes) / sizeof(kGbPalettes[0]));
+}  // namespace
+
+void Engine::applyGbPalette()
+{
+    const GbPalettePreset& p = kGbPalettes[(gbPalette_ >= 0 && gbPalette_ < kGbPaletteCount) ? gbPalette_ : 0];
+    for (int i = 0; i < 4; ++i) systemGbPalette[i] = p.colors[i];
+    for (int i = 4; i < 24; ++i) systemGbPalette[i] = systemGbPalette[i & 3];
+}
+
+void Engine::setGbPalette(int index)
+{
+    gbPalette_ = index;
+    applyGbPalette();
+}
+
+bool Engine::addCheat(int kind, const std::string& code, const std::string& desc)
+{
+    if (code.empty() || isGb_) return false;
+    GBA& gba = CurrentGBA();
+    coreOptions.cheatsEnabled = 1;  // 之前被我们关掉了，这里按需打开
+    switch (kind) {
+    case 0:  // GameShark / Action Replay v1-2
+        gba.cheatsAddCheatCode(code.c_str(), desc.c_str());
+        return true;
+    case 1:  // CodeBreaker
+        gba.cheatsAddCBACode(code.c_str(), desc.c_str());
+        return true;
+    case 2:  // Action Replay v3（加密码）
+        gba.cheatsAddGSACode(code.c_str(), desc.c_str(), true);
+        return true;
+    default:
+        return false;
+    }
+}
+
+void Engine::clearCheats()
+{
+    if (isGb_) return;
+    CurrentGBA().cheatsDeleteAll(false);
+}
+
+int Engine::cheatCount()
+{
+    return isGb_ ? 0 : CurrentGBA().cheatsNumber;
 }
 
 void Engine::loadBattery()

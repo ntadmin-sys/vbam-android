@@ -28,6 +28,20 @@ public:
     void reset();   // 软复位
 
     void setButtons(uint32_t mask) { host_.setButtons(mask); }
+
+    // ---- 前端设置项，装载前设置即可生效
+    void setVolume(float v);
+    void setRtcEnabled(bool on) { rtcEnabled_ = on; }
+    void setSaveTypeOverride(int type, int flashSize) {
+        saveTypeOverride_ = type;
+        flashSizeOverride_ = flashSize;
+    }
+    void setGbPalette(int index);
+
+    // ---- 金手指（GBA）
+    bool addCheat(int kind, const std::string& code, const std::string& desc);
+    void clearCheats();
+    int cheatCount();
     // 100 = 原速，0 = 不限速（快进）
     void setSpeedPercent(int percent) { speed_.store(percent < 0 ? 100 : percent); }
 
@@ -49,6 +63,7 @@ private:
     void tickFrame();
     void loadBattery();
     double frameSeconds() const;
+    void applyGbPalette();
 
     // 进程级单例（见 engine.cpp 的 engineHost()）：核心里的 GBA/GB 是静态单例，
     // 会一直缓存这个地址，所以它绝不能是 Engine 的普通成员——否则关掉游戏、
@@ -58,6 +73,12 @@ private:
     bool isGb_ = false;
     int width_ = 240;
     int height_ = 160;
+
+    float volume_ = 1.0f;
+    bool rtcEnabled_ = true;
+    int saveTypeOverride_ = -1;  // -1 = 自动检测
+    int flashSizeOverride_ = 0;  // 0 = 自动（按 ROM 大小猜）
+    int gbPalette_ = 0;
 
     std::string batteryPath_;
     std::string stateDir_;
