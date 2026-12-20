@@ -98,6 +98,7 @@ fun GameScreen(
     var showCheats by remember { mutableStateOf(false) }
     var saveDiag by remember { mutableStateOf<String?>(null) }
     var confirmWipe by remember { mutableStateOf(false) }
+    var diagRaw by remember { mutableStateOf("") }
     val focus = remember { FocusRequester() }
 
     // 前后台：只暂停/恢复，不销毁；销毁发生在退出或 ViewModel 清理时
@@ -170,6 +171,14 @@ fun GameScreen(
             // 泵没跑起来就再试（比如 AudioTrack 初始化被系统拒了一次）
             if (!vm.audio.isRunning) vm.audio.restartIfNeeded()
             delay(400)
+        }
+    }
+
+    // 调试行：存档芯片类型 / flash 尺寸 / flashState / 当前 PC / 帧计数 / 音频调用次数
+    LaunchedEffect(s.handle) {
+        while (isActive) {
+            diagRaw = NativeCore.nativeDiagLine(s.handle)
+            delay(500)
         }
     }
 
@@ -289,6 +298,26 @@ fun GameScreen(
                     color = tint,
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Bold,
+                )
+            }
+        }
+
+        // 调试行：贴在音频角标下面一行，方便截图定位「游戏卡在哪」
+        if (diagRaw.isNotEmpty()) {
+            Surface(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
+                    .padding(top = 34.dp, start = 8.dp),
+                shape = RoundedCornerShape(8.dp),
+                color = Color(0x73000000),
+            ) {
+                Text(
+                    diagRaw,
+                    Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
+                    color = Color(0xFF9AD7FF),
+                    style = MaterialTheme.typography.labelSmall,
+                    fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
                 )
             }
         }

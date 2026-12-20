@@ -213,6 +213,13 @@ Java_com_vbam_player_NativeCore_nativeSaveDiag(JNIEnv* env, jobject, jlong handl
     return env->NewStringUTF(e ? e->saveDiag().c_str() : "no engine");
 }
 
+JNIEXPORT jstring JNICALL
+Java_com_vbam_player_NativeCore_nativeDiagLine(JNIEnv* env, jobject, jlong handle)
+{
+    auto* e = engineFrom(handle);
+    return env->NewStringUTF(e ? e->diagLine().c_str() : "no engine");
+}
+
 JNIEXPORT void JNICALL
 Java_com_vbam_player_NativeCore_nativeSetSpeed(JNIEnv*, jobject, jlong handle, jint percent)
 {

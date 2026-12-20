@@ -45,6 +45,8 @@ public:
 
     // 存档诊断：把核心真实状态拼成一行人能看懂的文本
     std::string saveDiag();
+    // 单行紧凑调试信息（含 PC / 帧数 / 音频调用次数），直接叠在画面上看
+    std::string diagLine();
     // 100 = 原速，0 = 不限速（快进）
     void setSpeedPercent(int percent) { speed_.store(percent < 0 ? 100 : percent); }
 
@@ -83,6 +85,7 @@ private:
     int flashSizeOverride_ = 0;  // 0 = 自动（按 ROM 大小猜）
     int gbPalette_ = 0;
 
+    std::atomic<long long> frames_{0};
     std::string batteryPath_;
     std::string stateDir_;
 

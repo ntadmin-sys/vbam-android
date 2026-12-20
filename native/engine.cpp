@@ -309,6 +309,26 @@ std::string Engine::saveDiag()
     return std::string(buf);
 }
 
+std::string Engine::diagLine()
+{
+    if (!emu_) return "no rom";
+    char buf[256];
+    if (isGb_) {
+        GB& gb = CurrentGB();
+        std::snprintf(buf, sizeof(buf), "GB pc=%04X fr=%lld",
+                      gb.PC.W, static_cast<long long>(frames_));
+    } else {
+        GBA& gba = CurrentGBA();
+        const AudioStats& st = audioStats();
+        std::snprintf(buf, sizeof(buf),
+                      "type=%d fl=%d st=%d pc=%08X fr=%lld au=%llu",
+                      gba.saveType, gba.g_flashSize, gba.flashState,
+                      gba.reg[15].I, static_cast<long long>(frames_),
+                      static_cast<unsigned long long>(st.calls));
+    }
+    return std::string(buf);
+}
+
 void Engine::loadBattery()
 {
     if (!emu_ || batteryPath_.empty()) return;
@@ -331,6 +351,7 @@ double Engine::frameSeconds() const
 void Engine::tickFrame()
 {
     if (!emu_) return;
+    frames_.fetch_add(1, std::memory_order_relaxed);
     if (!isGb_) {
         emu_->emuMain(kGbaTicksPerFrame);
         return;
