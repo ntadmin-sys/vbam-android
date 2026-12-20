@@ -88,6 +88,7 @@ private:
     int gbPalette_ = 0;
 
     std::atomic<long long> frames_{0};
+    std::chrono::steady_clock::time_point lastFlush_{};
     std::string batteryPath_;
     std::string stateDir_;
 

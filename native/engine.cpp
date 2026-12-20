@@ -74,8 +74,15 @@ void onMemWrite(uint32_t addr, int /*size*/, uint32_t value)
     {
         GBA& gba = CurrentGBA();
         const uint32_t a16 = addr & 0xFFFF;
-        if (gba.saveType == GBA_SAVE_FLASH && gba.flashState == 0 &&
-            a16 != 0x5555 && a16 != 0x2AAA && a16 != 0x5554) {
+        // 只有当这一字节确实是 FLASH 命令序列的一部分时才跳过宽容落盘。
+        // 之前按地址排除 0x5555/0x2AAA 是错的：改版 ROM 顺序清区时正好会扫到
+        // 0x0E015555 这类地址，被排除后整片校验永远差一格，于是无限重试。
+        const bool isCmd =
+            (a16 == 0x5554 && (value & 0xFFFF) == 0x55AA) ||
+            (a16 == 0x5555 && (b == 0xAA || b == 0x90 || b == 0xA0 ||
+                               b == 0x80 || b == 0xF0 || b == 0xB0)) ||
+            (a16 == 0x2AAA && b == 0x55);
+        if (gba.saveType == GBA_SAVE_FLASH && gba.flashState == 0 && !isCmd) {
             const uint32_t off = (static_cast<uint32_t>(gba.flashBank) << 16) + a16;
             if (off < sizeof(gba.flashSaveMemory)) {
                 gba.flashSaveMemory[off] = b;
@@ -463,7 +470,7 @@ void Engine::loadBattery()
         return;
     }
     GBA& gba = CurrentGBA();
-    if (coreOptions.saveType != GBA_SAVE_FLASH) {
+    if (gba.saveType != GBA_SAVE_FLASH && gba.saveType != GBA_SAVE_SRAM) {
         if (emu_->emuReadBattery(batteryPath_.c_str())) batteryCounter_ = 0;
         return;
     }
@@ -472,7 +479,8 @@ void Engine::loadBattery()
     std::fseek(f, 0, SEEK_END);
     const long size = std::ftell(f);
     std::rewind(f);
-    if (size == gba.g_flashSize) {
+    const long want = gba.saveType == GBA_SAVE_FLASH ? gba.g_flashSize : 0x8000;
+    if (size == want) {
         if (std::fread(gba.flashSaveMemory, 1, static_cast<size_t>(size), f) ==
             static_cast<size_t>(size))
             batteryCounter_ = 0;
@@ -502,7 +510,31 @@ void Engine::flushBattery()
 {
     if (!emu_ || batteryPath_.empty()) return;
     if (emu_->systemSaveUpdateCounter <= 0) return;
-    emu_->emuWriteBattery(batteryPath_.c_str());
+    if (isGb_) {
+        emu_->emuWriteBattery(batteryPath_.c_str());
+        emu_->systemSaveUpdateCounter = 0;
+        return;
+    }
+    GBA& gba = CurrentGBA();
+    if (gba.saveType != GBA_SAVE_FLASH && gba.saveType != GBA_SAVE_SRAM) {
+        emu_->emuWriteBattery(batteryPath_.c_str());
+        emu_->systemSaveUpdateCounter = 0;
+        return;
+    }
+    // 写档限流：存档扫描期间每帧都会置位更新计数，不能每帧都刷 128KB
+    const auto now = std::chrono::steady_clock::now();
+    if (now - lastFlush_ < std::chrono::seconds(2)) {
+        emu_->systemSaveUpdateCounter = 0;
+        return;
+    }
+    lastFlush_ = now;
+    const size_t n = gba.saveType == GBA_SAVE_FLASH
+                         ? static_cast<size_t>(gba.g_flashSize)
+                         : static_cast<size_t>(0x8000);
+    if (FILE* f = std::fopen(batteryPath_.c_str(), "wb")) {
+        std::fwrite(gba.flashSaveMemory, 1, n, f);
+        std::fclose(f);
+    }
     emu_->systemSaveUpdateCounter = 0;
 }
 
