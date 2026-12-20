@@ -265,3 +265,13 @@ tombstone 落在 `nativeSetButtons+12 ← PadState.releaseAll ← GameScreen onD
 - **JNI 层加句柄登记表**：`nativeCreate` 登记、`nativeDestroy` 摘除，`engineFrom()` 先查表再返回指针。任何失效句柄的调用都变成安全空操作（`nativeCopyFrame`、`nativeSetButtons`、存档、金手指等全部入口都受益）。
 - **Kotlin 侧** `PadState` 增加 `alive` 标志与 `close()`，退出时先 `pad.close()` 再销毁引擎，`releaseAll` 也包了 `runCatching`。
 
+### 2.0 / 2.1 — 存档芯片彻底修通
+
+- 顺序清区会扫到 0x0E015555，之前按地址排除命令地址，导致整片校验永远差一个字节 →
+  改成只排除真正的命令字节（AA@5555 / 55@2AAA / 90|A0|80|F0|B0@5555）。
+- 宽容落盘：FLASH 模式下非命令写也直接进芯片缓冲区，映射与 `flashRead` 一致，
+  写完立刻回读必然读到自己的字节（兼容“先探 FLASH、再按 SRAM 打法灌数据”的改版 ROM）。
+- 存档文件由前端自己写（核心的 `CPUWriteBatteryFile` 在 __LIBRETRO__ 配置下不可靠），
+  128KB 限流 2 秒一次，装载时严格校验尺寸。
+- 调试行收进设置页“调试信息”开关，默认关闭。
+- 实测：中文改版 ROM 的“记录的保存失败了 / 正在进行检查”死循环消失，正常进入游戏。

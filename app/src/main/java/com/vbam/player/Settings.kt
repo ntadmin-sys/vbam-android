@@ -38,6 +38,7 @@ data class PlayerSettings(
     val autoLandscape: Boolean = false,
     val fastForward: Boolean = false,
     val volume: Float = 0.85f,
+    val showDebug: Boolean = false,
     val speed: Int = 100,
     val saveType: SaveTypeOption = SaveTypeOption.AUTO,
     val gbPalette: Int = 0,
@@ -72,6 +73,7 @@ class SettingsStore(context: Context) {
             autoLandscape = prefs.getBoolean("autoLandscape", d.autoLandscape),
             fastForward = prefs.getBoolean("fastForward", false),
             volume = prefs.getFloat("volume", d.volume),
+            showDebug = prefs.getBoolean("showDebug", d.showDebug),
             speed = prefs.getInt("speed", d.speed),
             saveType = runCatching {
                 SaveTypeOption.valueOf(prefs.getString("saveType", d.saveType.name)!!)
@@ -92,6 +94,7 @@ class SettingsStore(context: Context) {
             .putBoolean("autoLandscape", s.autoLandscape)
             .putBoolean("fastForward", s.fastForward)
             .putFloat("volume", s.volume)
+            .putBoolean("showDebug", s.showDebug)
             .putInt("speed", s.speed)
             .putString("saveType", s.saveType.name)
             .putInt("gbPalette", s.gbPalette)

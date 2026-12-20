@@ -175,9 +175,9 @@ fun GameScreen(
     }
 
     // 调试行：存档芯片类型 / flash 尺寸 / flashState / 当前 PC / 帧计数 / 音频调用次数
-    LaunchedEffect(s.handle) {
+    LaunchedEffect(s.handle, settings.showDebug) {
         while (isActive) {
-            diagRaw = NativeCore.nativeDiagLine(s.handle)
+            diagRaw = if (settings.showDebug) NativeCore.nativeDiagLine(s.handle) else ""
             delay(500)
         }
     }

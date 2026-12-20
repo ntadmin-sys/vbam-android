@@ -88,6 +88,12 @@ fun SettingsScreen(
                 checked = s.showFps,
                 onCheckedChange = { v -> store.update { it.copy(showFps = v) } },
             )
+            SwitchRow(
+                title = "调试信息",
+                subtitle = "在画面左上角叠加存档芯片/PC/写入追踪等诊断行（排障用）",
+                checked = s.showDebug,
+                onCheckedChange = { v -> store.update { it.copy(showDebug = v) } },
+            )
 
             SectionTitle("声音")
             SliderRow(
