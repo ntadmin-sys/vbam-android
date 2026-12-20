@@ -465,11 +465,23 @@ std::string Engine::diagLine()
                   savBytes, gba.reg[15].I, static_cast<long long>(frames_),
                   static_cast<unsigned long long>(st.calls));
     out += line;
-    std::snprintf(line, sizeof(line), "\nwr=%u promo=%d",
+    int fsv = -1;
+    if (savBytes > 0) {
+        if (FILE* f = std::fopen(batteryPath_.c_str(), "rb")) {
+            fsv = 0;
+            uint8_t buf[4096];
+            size_t got;
+            while ((got = std::fread(buf, 1, sizeof(buf), f)) > 0)
+                for (size_t i = 0; i < got; ++i)
+                    if (buf[i] != 0xFF) ++fsv;
+            std::fclose(f);
+        }
+    }
+    std::snprintf(line, sizeof(line), "\nfsv=%d wr=%u promo=%d", fsv,
                   g_bkWrite.load(std::memory_order_relaxed),
                   g_promoted.load(std::memory_order_relaxed) ? 1 : 0);
-    std::snprintf(line, sizeof(line), " dm=%d", g_demoted.load(std::memory_order_relaxed) ? 1 : 0);
     out += line;
+    std::snprintf(line, sizeof(line), " dm=%d", g_demoted.load(std::memory_order_relaxed) ? 1 : 0);
     out += line;
 
     // 最近 10 条备份区写入（地址:值），看它此刻到底在做什么
@@ -532,41 +544,40 @@ void Engine::formatBattery()
     gba.systemSaveUpdateCounter = 0;
 }
 
-void Engine::flushBattery()
+void Engine::flushBattery(bool force)
 {
     if (!emu_ || batteryPath_.empty()) return;
-    if (emu_->systemSaveUpdateCounter <= 0) return;
     if (isGb_) {
+        if (emu_->systemSaveUpdateCounter <= 0 && !force) return;
         emu_->emuWriteBattery(batteryPath_.c_str());
         emu_->systemSaveUpdateCounter = 0;
         return;
     }
     GBA& gba = CurrentGBA();
     if (gba.saveType != GBA_SAVE_FLASH && gba.saveType != GBA_SAVE_SRAM) {
+        if (emu_->systemSaveUpdateCounter <= 0 && !force) return;
         emu_->emuWriteBattery(batteryPath_.c_str());
         emu_->systemSaveUpdateCounter = 0;
         return;
     }
-    // 写档限流：存档扫描期间每帧都会置位更新计数，不能每帧都刷 128KB
+
     const auto now = std::chrono::steady_clock::now();
-    // 开局这十来秒是游戏自己的「检查/清空备份记忆」阶段，它会往芯片里灌一堆 0x00。
-    // 把那一段也写进 .sav 的话，下次启动游戏就会读到「全 0」的坏档，白白再清一次。
-    // 真正的存档动作总发生在玩家进入游戏之后，所以这段时间一律不落盘。
-    if (now - loadTime_ < std::chrono::seconds(12)) {
-        emu_->systemSaveUpdateCounter = 0;
-        return;
+    // 开局这十来秒是游戏自己的「检查/清空备份记忆」阶段，它会往芯片灌一堆 0x00。
+    // 这一段不写 .sav，否则下次启动会读到「全 0」的坏档。
+    if (now - loadTime_ < std::chrono::seconds(12)) return;
+    if (!force) {
+        if (emu_->systemSaveUpdateCounter <= 0) return;
+        // 限流期间**不要**清掉更新标记，否则最后一次真实写入会被永久丢掉
+        if (now - lastFlush_ < std::chrono::seconds(2)) return;
     }
-    if (now - lastFlush_ < std::chrono::seconds(2)) {
-        emu_->systemSaveUpdateCounter = 0;
-        return;
-    }
-    lastFlush_ = now;
+
     const size_t n = gba.saveType == GBA_SAVE_FLASH
                          ? static_cast<size_t>(gba.g_flashSize)
                          : static_cast<size_t>(0x8000);
     if (FILE* f = std::fopen(batteryPath_.c_str(), "wb")) {
         std::fwrite(gba.flashSaveMemory, 1, n, f);
         std::fclose(f);
+        lastFlush_ = now;
     }
     emu_->systemSaveUpdateCounter = 0;
 }
@@ -656,7 +667,9 @@ void Engine::stop()
 {
     threadWanted_.store(false, std::memory_order_release);
     if (thread_.joinable()) thread_.join();
-    flushBattery();
+    // 退出时必须强制落盘：此时可能正处在 2 秒限流窗口内，
+    // 按旧逻辑会被直接跳过，玩家刚存的档就丢了。
+    flushBattery(true);
 }
 
 void Engine::reset()
