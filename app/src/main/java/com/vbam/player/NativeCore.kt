@@ -34,6 +34,8 @@ object NativeCore {
     external fun nativeSetRtc(handle: Long, on: Boolean)
     external fun nativeSetSaveType(handle: Long, type: Int, flashSize: Int)
     external fun nativeSetGbPalette(handle: Long, index: Int)
+
+    external fun nativeSetGbSystem(handle: Long, system: Int)
     external fun nativeCheatsAdd(handle: Long, kind: Int, code: String, desc: String): Boolean
     external fun nativeCheatsClear(handle: Long)
     external fun nativeCheatsCount(handle: Long): Int

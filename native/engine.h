@@ -32,6 +32,8 @@ public:
     // ---- 前端设置项，装载前设置即可生效
     void setVolume(float v);
     void setRtcEnabled(bool on) { rtcEnabled_ = on; }
+    // GB 机型覆盖：0 自动 / 1 GBC / 2 SGB / 3 DMG(GB)（与核心 gbEmulatorType 一致）
+    void setGbSystem(int v) { gbSystem_ = (v < 0 || v > 5) ? 0 : v; }
     void setSaveTypeOverride(int type, int flashSize) {
         saveTypeOverride_ = type;
         flashSizeOverride_ = flashSize;
@@ -86,6 +88,7 @@ private:
     int saveTypeOverride_ = -1;  // -1 = 自动检测
     int flashSizeOverride_ = 0;  // 0 = 自动（按 ROM 大小猜）
     int gbPalette_ = 0;
+    int gbSystem_ = 0;
 
     std::atomic<long long> frames_{0};
     std::chrono::steady_clock::time_point lastFlush_{};

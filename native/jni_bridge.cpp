@@ -166,6 +166,12 @@ Java_com_vbam_player_NativeCore_nativeSetVolume(JNIEnv*, jobject, jlong handle, 
 }
 
 JNIEXPORT void JNICALL
+Java_com_vbam_player_NativeCore_nativeSetGbSystem(JNIEnv*, jobject, jlong handle, jint v)
+{
+    if (auto* e = engineFrom(handle)) e->setGbSystem(v);
+}
+
+JNIEXPORT void JNICALL
 Java_com_vbam_player_NativeCore_nativeSetRtc(JNIEnv*, jobject, jlong handle, jboolean on)
 {
     if (auto* e = engineFrom(handle)) e->setRtcEnabled(on == JNI_TRUE);

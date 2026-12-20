@@ -42,6 +42,7 @@ data class PlayerSettings(
     val speed: Int = 100,
     val saveType: SaveTypeOption = SaveTypeOption.AUTO,
     val gbPalette: Int = 0,
+    val gbSystem: Int = 0,
     val rtc: Boolean = true,
 )
 
@@ -79,6 +80,7 @@ class SettingsStore(context: Context) {
                 SaveTypeOption.valueOf(prefs.getString("saveType", d.saveType.name)!!)
             }.getOrDefault(d.saveType),
             gbPalette = prefs.getInt("gbPalette", d.gbPalette),
+            gbSystem = prefs.getInt("gbSystem", d.gbSystem),
             rtc = prefs.getBoolean("rtc", d.rtc),
         )
     }
@@ -98,6 +100,7 @@ class SettingsStore(context: Context) {
             .putInt("speed", s.speed)
             .putString("saveType", s.saveType.name)
             .putInt("gbPalette", s.gbPalette)
+            .putInt("gbSystem", s.gbSystem)
             .putBoolean("rtc", s.rtc)
             .apply()
     }

@@ -162,6 +162,28 @@ fun SettingsScreen(
                 )
             }
 
+            SectionTitle("Game Boy 机型")
+            Column(Modifier.padding(horizontal = 16.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("自动", "GBC", "SGB", "GB").forEachIndexed { index, name ->
+                        val value = listOf(0, 1, 2, 3)[index]
+                        FilterChip(
+                            selected = s.gbSystem == value,
+                            onClick = { store.update { it.copy(gbSystem = value) } },
+                            label = { Text(name) },
+                        )
+                    }
+                }
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "只影响 GB/GBC 游戏。汉化卡带的机型标记常被改坏，自动识别会退成黑白 GB，" +
+                        "出现配色或音调不对时手动指定 GBC。改完要重新进入游戏。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(6.dp))
+            }
+
             SectionTitle("Game Boy 配色")
             Column(Modifier.padding(horizontal = 16.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {

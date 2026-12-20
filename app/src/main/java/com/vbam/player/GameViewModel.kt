@@ -38,6 +38,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         NativeCore.nativeSetRtc(handle, settings.rtc)
         NativeCore.nativeSetVolume(handle, settings.volume)
         NativeCore.nativeSetGbPalette(handle, settings.gbPalette)
+        NativeCore.nativeSetGbSystem(handle, settings.gbSystem)
 
         val info = NativeCore.nativeLoad(
             handle,

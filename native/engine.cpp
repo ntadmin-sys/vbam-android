@@ -231,8 +231,15 @@ bool Engine::loadRom(const std::string& romPath, const std::string& batteryPath,
         applyGbPalette();
 
         GB& gb = CurrentGB();
+        // 机型必须在 gbGetHardwareType 之前定好：汉化 GBC 卡带常把 CGB 标记改坏，
+        // 自动识别会退成 DMG，出现调色板错乱/音调不对。
+        gbEmulatorType = static_cast<uint32_t>(gbSystem_);
         if (!gb.gbLoadRom(romPath.c_str())) return false;
         gb.gbGetHardwareType();
+        host_.Log(("gb: system=" + std::to_string(gbSystem_) + " hw=" +
+                   std::to_string(gb.gbHardware) + " cgb=" +
+                   std::to_string(gb.gbCgbMode ? 1 : 0))
+                      .c_str());
         gb.gbCPUInit(nullptr, false);
         soundInit();
         gb.gbReset();
