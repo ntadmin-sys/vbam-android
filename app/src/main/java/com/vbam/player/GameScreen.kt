@@ -97,6 +97,7 @@ fun GameScreen(
     var audioRaw by remember { mutableStateOf("") }
     var showCheats by remember { mutableStateOf(false) }
     var saveDiag by remember { mutableStateOf<String?>(null) }
+    var confirmWipe by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
 
     // 前后台：只暂停/恢复，不销毁；销毁发生在退出或 ViewModel 清理时
@@ -296,6 +297,21 @@ fun GameScreen(
             CheatsDialog(store = cheats, onDismiss = { showCheats = false })
         }
 
+        if (confirmWipe) {
+            AlertDialog(
+                onDismissRequest = { confirmWipe = false },
+                confirmButton = {
+                    TextButton(onClick = {
+                        confirmWipe = false
+                        runCatching { vm.batteryFile(rom).delete() }
+                    }) { Text("删除") }
+                },
+                dismissButton = { TextButton(onClick = { confirmWipe = false }) { Text("取消") } },
+                title = { Text("清空电池存档") },
+                text = { Text("删除这个游戏的 .sav 记录。删除后请退出本游戏再重新进入，让存档芯片按 128KB FLASH 重新初始化。") },
+            )
+        }
+
         saveDiag?.let { text ->
             AlertDialog(
                 onDismissRequest = { saveDiag = null },
@@ -398,6 +414,10 @@ fun GameScreen(
                     OutlinedButton(onClick = {
                         saveDiag = NativeCore.nativeSaveDiag(s.handle)
                     }) { Text("查看") }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("清空电池存档", Modifier.weight(1f))
+                    OutlinedButton(onClick = { confirmWipe = true }) { Text("清空") }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("截图", Modifier.weight(1f))

@@ -69,6 +69,8 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
 
     fun stateDir(rom: File): File = repo.stateDir(rom)
 
+    fun batteryFile(rom: File): File = repo.batteryFile(rom)
+
     fun pause() {
         audio.stop()
         session?.let { NativeCore.nativePause(it.handle) }

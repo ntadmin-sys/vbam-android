@@ -179,9 +179,17 @@ bool Engine::loadRom(const std::string& romPath, const std::string& batteryPath,
             // 用户在设置里手动指定了存档类型，直接听他的
             coreOptions.saveType = saveTypeOverride_;
         } else if (coreOptions.saveType == GBA_SAVE_NONE) {
-            coreOptions.saveType = GBA_SAVE_AUTO;
-            // 大卡带基本都是 128KB(1Mbit) FLASH；64K 存档在 1M 芯片上也是兼容的
-            gba.flashSetSize(rom.size() >= 8u * 1024u * 1024u ? SIZE_FLASH1M : SIZE_FLASH512);
+            // AUTO 不够用：AUTO 下核心只有先收到 0x0E005555 的写命令才会切到 flash 逻辑，
+            // 而 FireRed 系游戏一上来先读芯片 ID 判断备份记忆是否可用，读到 0xFF 就认为
+            // 存档芯片坏掉，直接甩「记录的保存失败了 / 正在进行检查」并卡住。
+            // 所以大卡带一律显式按 128KB FLASH 处理（1Mbit 芯片向下兼容 64K 存档）。
+            if (rom.size() >= 8u * 1024u * 1024u) {
+                coreOptions.saveType = GBA_SAVE_FLASH;
+                gba.flashSetSize(SIZE_FLASH1M);
+            } else {
+                coreOptions.saveType = GBA_SAVE_AUTO;
+                gba.flashSetSize(SIZE_FLASH512);
+            }
         }
         if (flashSizeOverride_ == SIZE_FLASH512 || flashSizeOverride_ == SIZE_FLASH1M)
             gba.flashSetSize(flashSizeOverride_);
