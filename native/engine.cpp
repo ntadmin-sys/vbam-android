@@ -50,12 +50,29 @@ std::atomic<uint32_t> g_bkWrite{0};
 std::atomic<uint32_t> g_bkLastAddr{0};
 std::atomic<uint32_t> g_bkLastVal{0};
 
+std::atomic<uint32_t> g_firstAddr{0};
+std::atomic<uint32_t> g_firstVal{0};
+std::atomic<bool> g_promoteToFlash{false};
+std::atomic<bool> g_promoted{false};
+
 void onMemWrite(uint32_t addr, int /*size*/, uint32_t value)
 {
     if ((addr >> 24) != 0x0E) return;
-    g_bkWrite.fetch_add(1, std::memory_order_relaxed);
+    const uint8_t b = static_cast<uint8_t>(value & 0xFF);
+    if (g_bkWrite.fetch_add(1, std::memory_order_relaxed) == 0) {
+        g_firstAddr.store(addr, std::memory_order_relaxed);
+        g_firstVal.store(b, std::memory_order_relaxed);
+    }
     g_bkLastAddr.store(addr, std::memory_order_relaxed);
-    g_bkLastVal.store(value & 0xFF, std::memory_order_relaxed);
+    g_bkLastVal.store(b, std::memory_order_relaxed);
+    // SRAM 优先模式下，一旦看到 FLASH 的解锁命令 0xAA@0x0E005555，
+    // 立刻切到 FLASH 协议（零售卡带/正版 Pokémon 都是这条路径）。
+    if (g_promoteToFlash.load(std::memory_order_relaxed) && addr == 0x0E005555 && b == 0xAA) {
+        g_promoteToFlash.store(false, std::memory_order_relaxed);
+        g_promoted.store(true, std::memory_order_relaxed);
+        GBA& gba = CurrentGBA();
+        gba.SetSaveType(GBA_SAVE_FLASH);
+    }
 }
 } // namespace
 
@@ -196,17 +213,14 @@ bool Engine::loadRom(const std::string& romPath, const std::string& batteryPath,
             // 用户在设置里手动指定了存档类型，直接听他的
             coreOptions.saveType = saveTypeOverride_;
         } else if (coreOptions.saveType == GBA_SAVE_NONE) {
-            // AUTO 不够用：AUTO 下核心只有先收到 0x0E005555 的写命令才会切到 flash 逻辑，
-            // 而 FireRed 系游戏一上来先读芯片 ID 判断备份记忆是否可用，读到 0xFF 就认为
-            // 存档芯片坏掉，直接甩「记录的保存失败了 / 正在进行检查」并卡住。
-            // 所以大卡带一律显式按 128KB FLASH 处理（1Mbit 芯片向下兼容 64K 存档）。
-            if (rom.size() >= 8u * 1024u * 1024u) {
-                coreOptions.saveType = GBA_SAVE_FLASH;
-                gba.flashSetSize(SIZE_FLASH1M);
-            } else {
-                coreOptions.saveType = GBA_SAVE_AUTO;
-                gba.flashSetSize(SIZE_FLASH512);
-            }
+            // 没有芯片标记串时，按「SRAM 优先」处理：
+            // SRAM 模式的写是无条件的（sramWrite 直接 flashSaveMemory[addr & 0xFFFF] = b），
+            // 大量中文改版/烧录卡补丁的 ROM 正是这种语义——往任意地址直接写数据再回读校验。
+            // 如果它其实用的是 FLASH 协议（正版 Pokémon 等），第一条解锁命令
+            // 0xAA@0x0E005555 出现时会被 onMemWrite 捕获并就地升级成 FLASH。
+            coreOptions.saveType = GBA_SAVE_SRAM;
+            gba.flashSetSize(rom.size() >= 8u * 1024u * 1024u ? SIZE_FLASH1M : SIZE_FLASH512);
+            g_promoteToFlash.store(true);
         }
         if (flashSizeOverride_ == SIZE_FLASH512 || flashSizeOverride_ == SIZE_FLASH1M)
             gba.flashSetSize(flashSizeOverride_);
@@ -229,6 +243,9 @@ bool Engine::loadRom(const std::string& romPath, const std::string& batteryPath,
         g_bkWrite.store(0);
         g_bkLastAddr.store(0);
         g_bkLastVal.store(0);
+        g_firstAddr.store(0);
+        g_firstVal.store(0);
+        g_promoted.store(false);
         emu_->g_vbam_script_mem_write = &onMemWrite;
         emu_->g_vbam_script_has_write_hooks = 1;
     }
@@ -360,14 +377,19 @@ std::string Engine::diagLine()
         std::snprintf(buf, sizeof(buf),
                       "t=%d fl=%d rs=%d st=%d nz=%d up=%d\n"
                       "sav=%ld pc=%08X fr=%lld au=%llu\n"
-                      "wr=%u wlast=%08X:%02X",
+                      "wr=%u wlast=%08X:%02X\n"
+                      "first=%08X:%02X promo=%d",
                       gba.saveType, gba.g_flashSize, gba.flashReadState,
                       gba.flashState, nz, gba.systemSaveUpdateCounter,
                       savBytes, gba.reg[15].I, static_cast<long long>(frames_),
                       static_cast<unsigned long long>(st.calls),
                       g_bkWrite.load(std::memory_order_relaxed),
                       g_bkLastAddr.load(std::memory_order_relaxed),
-                      g_bkLastVal.load(std::memory_order_relaxed));
+                      g_bkLastVal.load(std::memory_order_relaxed),
+                      gba.systemSaveUpdateCounter,
+                      g_firstAddr.load(std::memory_order_relaxed),
+                      g_firstVal.load(std::memory_order_relaxed),
+                      g_promoted.load(std::memory_order_relaxed) ? 1 : 0);
     }
     return std::string(buf);
 }
