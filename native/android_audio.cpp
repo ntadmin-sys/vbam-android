@@ -179,14 +179,15 @@ bool audioRunning()
 // 给界面看的体检报告：ok/err + 开流返回值 + 实际采样率 + 队列字节数
 std::string audioStatus()
 {
-    char buf[160];
+    char buf[192];
     const int queued = audioRing().availableBytes();
     const int rate = g_actualRate.load();
+    const int peak = static_cast<int>(audioStats().peak.load());
     if (audioRunning()) {
         const int state = g_stream == nullptr ? -1 : static_cast<int>(AAudioStream_getState(g_stream));
-        std::snprintf(buf, sizeof(buf), "ok:%d:%d:%d", rate > 0 ? rate : 0, queued, state);
+        std::snprintf(buf, sizeof(buf), "ok:%d:%d:%d:%d", rate > 0 ? rate : 0, queued, state, peak);
     } else {
-        std::snprintf(buf, sizeof(buf), "err:%d:%d", g_openResult.load(), g_lastError.load());
+        std::snprintf(buf, sizeof(buf), "err:%d:%d:%d", g_openResult.load(), g_lastError.load(), peak);
     }
     return std::string(buf);
 }

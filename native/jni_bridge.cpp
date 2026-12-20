@@ -2,8 +2,10 @@
 #include <android/log.h>
 #include <jni.h>
 
+#include <cmath>
 #include <cstring>
 #include <string>
+#include <vector>
 
 #include "engine.h"
 #include "host.h"
@@ -74,12 +76,37 @@ Java_com_vbam_player_NativeCore_nativePause(JNIEnv*, jobject, jlong handle)
 }
 
 JNIEXPORT void JNICALL
-Java_com_vbam_player_NativeCore_nativeResume(JNIEnv*, jobject, jlong handle, jint sampleRate)
+Java_com_vbam_player_NativeCore_nativeResume(JNIEnv*, jobject, jlong handle, jint)
 {
-    if (auto* e = engineFrom(handle)) {
-        e->resume();
-        vbam::startAudio(sampleRate > 0 ? sampleRate : 48000);
+    // 只恢复模拟线程；音频输出由 Kotlin 侧的 AudioTrack 泵负责（见 AudioOutput.kt）
+    if (auto* e = engineFrom(handle)) e->resume();
+}
+
+// 从环形缓冲取音频给 AudioTrack 泵：返回实际写入 dst 的字节数
+JNIEXPORT jint JNICALL
+Java_com_vbam_player_NativeCore_nativeReadAudio(JNIEnv* env, jobject, jobject dst, jint maxBytes)
+{
+    if (!dst || maxBytes <= 0) return 0;
+    auto* raw = static_cast<int16_t*>(env->GetDirectBufferAddress(dst));
+    const jlong cap = env->GetDirectBufferCapacity(dst);
+    if (!raw || cap <= 0) return 0;
+    const int limit = static_cast<int>(std::min<jlong>(cap, maxBytes));
+    return vbam::audioRing().read(raw, limit & ~3);
+}
+
+// 直接往环形缓冲塞一段 1kHz 正弦（不经过模拟器），用来判断「输出通路」还是「核心」的问题
+JNIEXPORT void JNICALL
+Java_com_vbam_player_NativeCore_nativePlayTestTone(JNIEnv*, jobject, jint ms)
+{
+    int frames = 48000 * (ms > 0 ? ms : 800) / 1000;
+    if (frames > 48000 * 3) frames = 48000 * 3;
+    std::vector<int16_t> buf(static_cast<size_t>(frames) * 2);
+    for (int i = 0; i < frames; ++i) {
+        const int16_t v = static_cast<int16_t>(12000.0 * std::sin(2.0 * M_PI * 1000.0 * i / 48000.0));
+        buf[static_cast<size_t>(i) * 2] = v;
+        buf[static_cast<size_t>(i) * 2 + 1] = v;
     }
+    vbam::audioRing().write(reinterpret_cast<const uint16_t*>(buf.data()), frames * 4);
 }
 
 JNIEXPORT void JNICALL
@@ -178,6 +205,13 @@ Java_com_vbam_player_NativeCore_nativeStopAudio(JNIEnv*, jobject)
 }
 
 // "ok:<rate>:<queuedBytes>:<streamState>" 或 "err:<openResult>:<lastError>"
+// 取走「上次清零以来核心写进来的最大采样绝对值」：0 说明核心压根没出声
+JNIEXPORT jint JNICALL
+Java_com_vbam_player_NativeCore_nativeTakePeak(JNIEnv*, jobject)
+{
+    return static_cast<jint>(vbam::audioStats().peak.exchange(0));
+}
+
 JNIEXPORT jstring JNICALL
 Java_com_vbam_player_NativeCore_nativeAudioStatus(JNIEnv* env, jobject)
 {

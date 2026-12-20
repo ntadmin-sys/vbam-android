@@ -22,6 +22,9 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
 
     private var currentRom: File? = null
 
+    /** 音频输出（AudioTrack 泵），跟会话同生共死 */
+    val audio = AudioOutput(48000)
+
     /** 打开 ROM（同一份 ROM 重复调用直接复用）。 */
     fun open(rom: File): Session? {
         session?.let { if (currentRom?.absolutePath == rom.absolutePath) return it }
@@ -42,9 +45,8 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
 
         val s = Session(handle, info[0], info[1], info[2] == 1)
         NativeCore.nativeStart(handle)
-        // 进游戏就把声音开起来：不再等 ON_RESUME，避免「Activity 已经 RESUMED、
-        // 观察者后注册」导致音频流永远没被创建的时序坑（表现就是有画面没声音）。
-        NativeCore.nativeStartAudio(48000)
+        // 进游戏就把声音开起来，不等生命周期回调，免得时序上看运气
+        audio.start()
         NativeCore.nativeSetSpeed(handle, 100)
         currentRom = rom
         session = s
@@ -54,18 +56,20 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     fun stateDir(rom: File): File = repo.stateDir(rom)
 
     fun pause() {
+        audio.stop()
         session?.let { NativeCore.nativePause(it.handle) }
     }
 
     fun resume() {
         session?.let {
             NativeCore.nativeResume(it.handle, 48000)
-            NativeCore.nativeStartAudio(48000)  // 幂等：已在跑就直接返回
+            audio.restartIfNeeded()
         }
     }
 
     /** 退出游戏：先落盘电池存档再销毁。 */
     fun close() {
+        audio.stop()
         session?.let {
             NativeCore.nativeFlushBattery(it.handle)
             NativeCore.nativeStop(it.handle)

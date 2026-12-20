@@ -5,8 +5,10 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -137,6 +139,68 @@ fun GamepadOverlay(
         ) {
             PadKey("L", GameKeys.L, pad, alpha, dp(46), RoundedCornerShape(16.dp))
             PadKey("R", GameKeys.R, pad, alpha, dp(46), RoundedCornerShape(16.dp))
+        }
+    }
+}
+
+/**
+ * 竖屏专用面板：手柄放在画面下方独立一块里，不再浮在像素上。
+ * 竖屏屏幕窄，十字键和 AB 各自竖排，中间塞 SELECT/START。
+ */
+@Composable
+fun GamepadPanel(
+    pad: PadState,
+    alpha: Float,
+    scale: Float,
+    modifier: Modifier = Modifier,
+) {
+    fun dp(base: Int) = (base * scale).toInt().coerceIn(26, 74)
+
+    Surface(color = Color(0xFF0B0B0E), modifier = modifier.fillMaxWidth()) {
+        Column(
+            Modifier
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
+                .padding(horizontal = 12.dp, vertical = 6.dp)
+        ) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                PadKey("L", GameKeys.L, pad, alpha, dp(44), RoundedCornerShape(14.dp))
+                PadKey("R", GameKeys.R, pad, alpha, dp(44), RoundedCornerShape(14.dp))
+            }
+
+            Spacer(Modifier.height(6.dp))
+
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    PadKey("↑", GameKeys.UP, pad, alpha, dp(46))
+                    Row {
+                        PadKey("←", GameKeys.LEFT, pad, alpha, dp(46))
+                        Spacer(Modifier.width(dp(46).dp))
+                        PadKey("→", GameKeys.RIGHT, pad, alpha, dp(46))
+                    }
+                    PadKey("↓", GameKeys.DOWN, pad, alpha, dp(46))
+                }
+
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    PadKey("SELECT", GameKeys.SELECT, pad, alpha, dp(40), RoundedCornerShape(20.dp))
+                    PadKey("START", GameKeys.START, pad, alpha, dp(40), RoundedCornerShape(20.dp))
+                }
+
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    PadKey("B", GameKeys.B, pad, alpha, dp(54))
+                    Spacer(Modifier.width(dp(10).dp))
+                    PadKey("A", GameKeys.A, pad, alpha, dp(54))
+                }
+            }
         }
     }
 }

@@ -25,6 +25,9 @@ object NativeCore {
     external fun nativeStartAudio(sampleRate: Int)
     external fun nativeStopAudio()
     external fun nativeAudioStatus(): String
+    external fun nativeReadAudio(dst: java.nio.ByteBuffer, maxBytes: Int): Int
+    external fun nativePlayTestTone(ms: Int)
+    external fun nativeTakePeak(): Int
 }
 
 /** 与核心内部位序一致的按键掩码（VBA 传统掩码）。 */

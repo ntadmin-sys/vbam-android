@@ -97,11 +97,13 @@ fun GameScreen(
         }
     }
 
-    // 进入游戏自动横屏，退出恢复；游戏库始终竖屏
+    // 只有在用户明确勾了「锁定横屏」时才强制横屏，否则完全跟随系统旋转（竖屏有独立布局）
     DisposableEffect(settings.autoLandscape) {
         val previous = activity?.requestedOrientation
-        if (settings.autoLandscape) {
-            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        activity?.requestedOrientation = if (settings.autoLandscape) {
+            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        } else {
+            ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         }
         onDispose {
             activity?.requestedOrientation =
@@ -125,15 +127,13 @@ fun GameScreen(
 
     // 音频自检：每 0.5 秒问一次原生层「流开了没有、开了什么参数、队列里还有多少」
     LaunchedEffect(s.handle) {
-        var retries = 0
         while (isActive) {
-            audioRaw = NativeCore.nativeAudioStatus()
-            // 开流失败就自己重试（有些机型首次开流会因设备被占用而失败）
-            if (audioRaw.startsWith("err") && retries < 10) {
-                retries++
-                NativeCore.nativeStartAudio(48000)
-            }
-            delay(500)
+            val peak = NativeCore.nativeTakePeak()
+            val queued = NativeCore.nativeAudioQueued()
+            audioRaw = "${if (vm.audio.isRunning) "on" else "off"}:$queued:$peak"
+            // 泵没跑起来就再试（比如 AudioTrack 初始化被系统拒了一次）
+            if (!vm.audio.isRunning) vm.audio.restartIfNeeded()
+            delay(400)
         }
     }
 
@@ -144,23 +144,39 @@ fun GameScreen(
         }
     }
 
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
-        AndroidView(
-            factory = { ctx ->
-                EmulatorView(ctx, s).apply {
-                    scaleMode = settings.scaleMode
-                    lcdFilter = settings.lcdFilter
-                }
-            },
-            update = { view ->
-                view.scaleMode = settings.scaleMode
-                view.lcdFilter = settings.lcdFilter
-            },
-            modifier = Modifier.fillMaxSize(),
-        )
+    BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
+        // 竖屏：画面独占上半部分，手柄落在下半部分，两者不重叠
+        val portrait = maxWidth < maxHeight
+        val emulatorView = @Composable { m: Modifier ->
+            AndroidView(
+                factory = { ctx ->
+                    EmulatorView(ctx, s).apply {
+                        scaleMode = settings.scaleMode
+                        lcdFilter = settings.lcdFilter
+                    }
+                },
+                update = { view ->
+                    view.scaleMode = settings.scaleMode
+                    view.lcdFilter = settings.lcdFilter
+                },
+                modifier = m,
+            )
+        }
 
-        if (settings.showGamepad) {
-            GamepadOverlay(pad = pad, alpha = settings.padAlpha, scale = settings.padScale)
+        if (portrait && settings.showGamepad) {
+            Column(Modifier.fillMaxSize()) {
+                emulatorView(Modifier.fillMaxWidth().weight(1f))
+                GamepadPanel(
+                    pad = pad,
+                    alpha = settings.padAlpha,
+                    scale = settings.padScale,
+                )
+            }
+        } else {
+            emulatorView(Modifier.fillMaxSize())
+            if (settings.showGamepad) {
+                GamepadOverlay(pad = pad, alpha = settings.padAlpha, scale = settings.padScale)
+            }
         }
 
         // 顶部工具条：一条半透明胶囊，只有图标
@@ -213,7 +229,7 @@ fun GameScreen(
             }
         }
 
-        // 音频角标：绿色＝流正常（采样率 / 队列毫秒），红色＝开流失败（带错误码）
+        // 音频角标：绿色＝输出在跑（队列毫秒 / 核心样本峰值），红色＝输出没起来
         audioLabel(audioRaw)?.let { (label, tint) ->
             Surface(
                 modifier = Modifier
@@ -293,11 +309,30 @@ fun GameScreen(
                     )
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("锁定横屏", Modifier.weight(1f))
+                    Switch(
+                        checked = settings.autoLandscape,
+                        onCheckedChange = { v -> store.update { it.copy(autoLandscape = v) } },
+                    )
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("快进（不限速）", Modifier.weight(1f))
                     Switch(
                         checked = settings.fastForward,
                         onCheckedChange = { v -> store.update { it.copy(fastForward = v) } },
                     )
+                }
+
+                HorizontalDivider(Modifier.padding(vertical = 12.dp))
+
+                // 音频自检：直接往环形缓冲塞 1 秒 1kHz 正弦，绕开模拟器核心
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("音频自检", Modifier.weight(1f))
+                    OutlinedButton(onClick = {
+                        vm.audio.restartIfNeeded()
+                        NativeCore.nativePlayTestTone(900)
+                        toast = if (vm.audio.isRunning) "播放测试音…" else "音频输出没启动"
+                    }) { Text("响一声") }
                 }
 
                 HorizontalDivider(Modifier.padding(vertical = 12.dp))
@@ -342,17 +377,21 @@ fun GameScreen(
     }
 }
 
-/** 把 "ok:<rate>:<queued>:<state>" / "err:<open>:<last>" 翻译成人看得懂的角标。 */
+/**
+ * 音频角标：`on:<queuedBytes>:<peak>` → 绿字「A 12ms ♪2048」。
+ * 队列毫秒数说明还有多少音频没播；♪ 后面的数字是核心这段时间写进来的最大采样绝对值，
+ * 一直显示 ♪0 就说明核心没在出声（跟播放通路无关）。
+ */
 private fun audioLabel(raw: String): Pair<String, Color>? {
     if (raw.isBlank()) return null
     val p = raw.split(':')
     if (p.size < 3) return null
-    return if (p[0] == "ok") {
-        val rate = p[1].toIntOrNull() ?: 0
-        val queued = p[2].toIntOrNull() ?: 0
-        val ms = if (rate > 0) queued * 1000 / (rate * 4) else 0
-        "A ${rate / 1000}k ${ms}ms" to Color(0xFF7BD88F)
+    val queued = p[1].toIntOrNull() ?: 0
+    val peak = p[2].toIntOrNull() ?: 0
+    val ms = queued * 1000 / (48000 * 4)
+    return if (p[0] == "on") {
+        "A ${ms}ms ♪$peak" to Color(0xFF7BD88F)
     } else {
-        "A ERR ${p[1]}/${p[2]}" to Color(0xFFFF7A7A)
+        "A OFF ♪$peak" to Color(0xFFFF7A7A)
     }
 }

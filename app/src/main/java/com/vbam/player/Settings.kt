@@ -19,7 +19,7 @@ data class PlayerSettings(
     val showGamepad: Boolean = true,
     val padAlpha: Float = 0.34f,
     val padScale: Float = 1f,
-    val autoLandscape: Boolean = true,
+    val autoLandscape: Boolean = false,
     val fastForward: Boolean = false,
 )
 
