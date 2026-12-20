@@ -1,0 +1,177 @@
+# VBA-M 安卓原生重写：扔掉 wxWidgets / Qt，用 Kotlin Compose 做界面
+
+## 一句话结论
+
+不需要重写模拟器。VBA-M 的核心早就和界面解耦了——`src/core` 只通过三个接口跟外界打交道（`EmulatorHost` / `Emulator` / `SoundDriver`），wxWidgets 和 Qt 只是它的两个"外壳"。把这层外壳整个删掉，补上约 300 行 C++ 主机层 + 一套 Compose 界面就行。
+
+实测数据（本机 x86_64 Release，`strip --strip-unneeded`）：
+
+| 项目 | 体积 |
+|---|---|
+| 官方 nightly APK（wxQt 移植） | **374 MB** |
+| 本方案的核心共享库 `libvbamcore.so` | **2.0 MB** |
+| 预估成品 APK（核心 + Compose UI + 资源） | **8–12 MB** |
+
+体积差 30 倍，差别全在"要不要把一套桌面 GUI 框架塞进手机"。
+
+---
+
+## 1. 官方安卓包为什么 374 MB
+
+官方 2026-08 起的安卓支持是这么来的：把 wxWidgets 用 **Qt 后端**编译（wxQt），再借 Qt 的安卓支持打成 APK。于是 APK 里同时躺着 Qt Core/Gui/Widgets、wxQt、整套桌面菜单与对话框——等于把一个 PC 版程序原封不动装进手机，还带着鼠标式的交互。
+
+这条路对上游最省事，但对手机是最贵的：体积大、触屏没适配、启动慢。
+
+## 2. 核心的分层比想象的干净
+
+```
+src/core/base/system.h
+├── class Emulator        // 一台被模拟的主机（GBA / GB 各一个子类）
+└── class EmulatorHost    // 前端要实现的东西：画面、按键、声音、传感器、日志
+src/core/base/sound_driver.h
+└── class SoundDriver     // 6 个虚函数：init/pause/reset/resume/write/setThrottle
+```
+
+`EmulatorHost` 全部方法都有空实现，前端只覆写需要的几个：
+
+| 回调 | 我们的实现 |
+|---|---|
+| `DrawScreen()` | 把 `g_pix` 拷成紧凑 RGBA8888，帧序号 +1 |
+| `ReadJoypad()` | 返回原子变量里的按键掩码（UI 直接写） |
+| `SoundInit()` | 返回一个往环形缓冲写 16bit 立体声的 `SoundDriver` |
+| `Frame()` | 帧计数，GB 核心靠它判断一帧结束 |
+| `Log / Message / SetTitle` | 转 `__android_log_print` |
+| `GetSensorX/Y/Z`、`CartridgeRumble` | 骨架先留空（倾斜卡带/震动留了接口） |
+
+前端还要替核心提供几个全局：`systemColorDepth`、`systemRedShift/GreenShift/BlueShift`、`systemColorMap32[]`、`systemGbPalette[]`、`emulating`、`coreOptions`，以及 `CurrentGBA()` / `CurrentGB()` 两个取实例的函数。这些原来在 `src/wx` 和 `src/sdl` 里，现在都在 `native/engine.cpp`。
+
+## 3. 关键取舍：编成 `__LIBRETRO__` 配置
+
+核心有两套编译配置：
+
+- **桌面配置（wx 用）**：文件层走 `fex`（支持直接读 .zip/.7z/.rar 里的 ROM），要拉进 7z 解码器 + unrar，还要 bzip2。
+- **libretro 配置（`-D__LIBRETRO__`）**：文件层是裸 `fopen`，存档状态走内存缓冲，没有压缩包直读。
+
+安卓上压缩包在 Kotlin 侧解就行，所以选后者：**省掉 7z/unrar/fex，也不用给 NDK 找 bzip2**。代价只有一个——ROM 必须是已解压的文件，而这一层本来就应该由 App 负责。
+
+### 踩过的坑：像素缓冲的行跨度是随配置变的
+
+`g_pix` 不是 `宽×高×4` 的紧凑图，它的行跨度取决于颜色深度**和**编译配置：
+
+| 配置 | GBA | GB（32bpp） |
+|---|---|---|
+| 非 libretro | 跨度 241 像素，第 0 行是空行 | 跨度 161 像素，第 0 行空 |
+| `__LIBRETRO__` | **跨度 240，无空行** | **跨度 160，无空行** |
+
+一开始按桌面的 241/161 去读，画面被切成错位的马赛克；改对了之后文字立刻清晰（见 `docs/verify-gb.png`）。这一段写在 `native/host.cpp` 的 `DrawScreen()` 注释里，不要再改回去。
+
+## 4. 工程结构
+
+```
+vbam-android/
+├── native/                     # 与 Android 无关的纯 C++
+│   ├── CMakeLists.txt          # 核心源文件清单 + 三个 target（core / host / jni）
+│   ├── host.h / host.cpp       # EmulatorHost 实现 + 音频环形缓冲 + 帧缓冲
+│   ├── engine.h / engine.cpp   # 装载 ROM、跑帧线程、电池存档、即时存档、全局量
+│   ├── android_audio.cpp       # AAudio 低延迟输出（回调线程从环形缓冲取数）
+│   ├── jni_bridge.cpp          # 16 个 JNI 函数，Kotlin 只认这一层
+│   └── cli_main.cpp            # 桌面自测程序，不开安卓也能验证核心出图
+├── app/src/main/java/com/vbam/player/
+│   ├── NativeCore.kt           # external fun 声明 + 按键位常量
+│   ├── MainActivity.kt         # Compose 入口，游戏库 / 游戏界面切换
+│   ├── LibraryScreen.kt        # SAF 选目录、列 ROM、点开即导入
+│   ├── RomRepository.kt        # SAF → 私有目录实体化、.sav 与存档槽路径
+│   ├── GameScreen.kt           # 画面 + 虚拟手柄 + 底部菜单（读档/存档/快进/滤镜）
+│   ├── EmulatorView.kt         # GLSurfaceView + GLES3 纹理直传渲染
+│   └── Controls.kt             # 半透明虚拟手柄，按下即写 C++，不走重组
+└── docs/verify-*.png           # 自测出的画面
+```
+
+## 5. 界面设计（原生部分）
+
+- **游戏库**：`OpenDocumentTree` 选一个目录（持久授权），递归 4 层扫 `.gba/.gb/.gbc`，点开时拷进 `files/roms/`（核心只认真实路径），同名同大小跳过。
+- **游戏画面**：`GLSurfaceView`(GLES3) + `AndroidView`，每帧只在 `nativeFrameSeq` 变化时传一次纹理，着色器做整数倍/等比留边和可选的 LCD 栅格。
+- **虚拟手柄**：Compose 画的半透明按键，`pointerInput` 的 `awaitFirstDown / waitForUpOrCancellation` 直接读写 C++ 的按键掩码，不经过状态重组，不会掉帧。
+- **底部菜单**：4 个即时存档槽（存/读）、软复位、快进（`speed=0` 即不限速）、LCD 滤镜、退出前落盘电池存档。
+- **音频**：AAudio 低延迟流，48 kHz 立体声，回调里从无锁环形缓冲取，没有数据就补静音（不卡画面）。
+
+## 6. 桌面自测（已通过）
+
+```bash
+cd native
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+      -DVBAM_SRC=/path/to/visualboyadvance-m
+cmake --build build -j
+./build/vbamcli roms/mooneye-test.gb 90 out.ppm     # GB
+./build/vbamcli roms/any.gba 30 out.ppm             # GBA
+```
+
+输出会打印 `rom ok: 240x160 GBA` 和帧数，并把第 N 帧写成 PPM，可以直接看画面。本次验证：
+
+- GB：mooneye 测试 ROM，`Registers A: AC F: B0 ...` 文字完整清晰 → `docs/verify-gb.png`
+- GBA：手写的 240×160 测试 ROM（mode 3 全屏红），采样 `(248,0,0)` 正确 → `docs/verify-gba.png`
+
+## 7. 安卓构建
+
+```bash
+# 需要 JDK 17、Android SDK 35、NDK r26+（Android Studio 自带；wrapper 已附，Gradle 8.9）
+git clone --recursive https://github.com/<你的账号>/vbam-android.git
+cd vbam-android
+./gradlew :app:assembleDebug
+```
+
+`gradle.properties` 里的 `vbamSrc=third_party/visualboyadvance-m` 指向 submodule 形式的 VBA-M 源码，Gradle 会把它作为 `-DVBAM_SRC` 传给 CMake。只打 `arm64-v8a` + `armeabi-v7a`，`minSdk 26`（AAudio 下限）。
+
+## 8. 还没做的部分（按优先级）
+
+1. **真机跑一版**：目前只验证了核心 + 主机层（桌面），Kotlin 层尚未在本机编译（这台机器没有 Android SDK/NDK）。首轮编译预计要修几处 Compose/GL 的小问题。
+2. **色彩校正参数**：核心已带 `filters_agb`（就是 2.2.3 新加的色彩校正），把 `gbafilter_set_params(dccp, darken, variant)` 接到设置界面即可，这是官方 2.2.3 的招牌特性。
+3. **电池存档回写 SAF**：现在写 App 私有目录，想跟 ROM 放一起需要 `DocumentsContract` 直写。
+4. **金手指 / 调试器**：核心有 `gbaCheats`，接一个列表 UI 就行；调试器被 `NO_DEBUGGER` 关了，要用得单独开并补 console。
+5. **存档缩略图、多倍速档位、蓝牙手柄映射、传感器（倾斜卡带）**。
+
+## 9. 体积账（为什么能压到 1/30）
+
+| 组成 | 官方 wxQt | 本方案 |
+|---|---|---|
+| Qt Core/Gui/Widgets + wxQt | ~350 MB | 0 |
+| wxWidgets 桌面资源/翻译 | 若干 MB | 0（语言资源可选） |
+| 模拟核心 | 2 MB 左右 | 2.0 MB |
+| 7z / unrar / fex | 有 | 0（解压交给 App） |
+| UI | 桌面菜单 | Compose ≈ 4–6 MB（含运行时） |
+
+---
+
+## 仓库与构建
+
+```
+vbam-android/
+├── app/                        Android 前端（Kotlin + Compose）
+├── native/                     C++ 主机层与 JNI（本仓库原创部分）
+├── docs/                       自测截图
+├── third_party/
+│   └── visualboyadvance-m/     submodule，指向上游模拟器核心
+├── LICENSE                     GPL-2.0
+└── README.md
+```
+
+```bash
+# 克隆（必须带 --recursive，否则拿不到核心源码）
+git clone --recursive https://github.com/<账号>/vbam-android.git
+
+# 桌面自测：不依赖 Android SDK/NDK，验证核心与主机层
+cmake -S native -B native/build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build native/build -j
+./native/build/vbamcli rom.gba 60 frame.ppm    # 跑 60 帧并导出 PPM
+```
+
+`native/CMakeLists.txt` 默认就把 `third_party/visualboyadvance-m` 当 `VBAM_SRC`，无需额外参数；要用自己的 VBA-M 版本，加 `-DVBAM_SRC=/path/to/vba-m` 即可。
+
+核心锁定在 submodule 记录的提交上，升级只需 `git submodule update --remote` 后重新编译。
+
+## 许可与出处
+
+- 模拟器核心来自 [visualboyadvance-m/visualboyadvance-m](https://github.com/visualboyadvance-m/visualboyadvance-m)，**GPL-2.0**。
+- 本仓库的 C++ 主机层、JNI 桥、Kotlin/Compose 界面为原创，同样以 **GPL-2.0** 发布——链接 GPL 核心的衍生作品必须如此。
+- 分发 APK 时须同时提供对应源码（本仓库即可满足）。
+- ROM 不在许可范围内：使用者需自备合法持有的游戏备份，仓库不附带任何商业 ROM。

@@ -1,0 +1,62 @@
+// 桌面自测程序：证明「去掉 wx/Qt 之后核心仍能出画面」。
+// 用法: vbamcli <rom> [帧数] [输出.ppm]
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <thread>
+#include <vector>
+
+#include "engine.h"
+
+int main(int argc, char** argv)
+{
+    if (argc < 2) {
+        std::fprintf(stderr, "usage: vbamcli <rom> [frames] [out.ppm]\n");
+        return 2;
+    }
+    const int frames = argc > 2 ? std::atoi(argv[2]) : 120;
+    const char* out = argc > 3 ? argv[3] : "frame.ppm";
+
+    vbam::Engine engine;
+    if (!engine.loadRom(argv[1], "", "")) {
+        std::fprintf(stderr, "load failed: %s\n", argv[1]);
+        return 1;
+    }
+    std::printf("rom ok: %dx%d %s\n", engine.width(), engine.height(),
+                engine.isGb() ? "GB" : "GBA");
+
+    engine.start();
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(60);
+    while (engine.host().frameSeq() < static_cast<uint64_t>(frames) &&
+           std::chrono::steady_clock::now() < deadline)
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    engine.pause();
+
+    const int w = engine.width();
+    const int h = engine.height();
+    std::vector<uint8_t> rgba(static_cast<size_t>(w) * h * 4);
+    engine.host().copyFrame(rgba.data(), w * 4);
+
+    // 非空画面检查：统计不同颜色数
+    int distinct = 0;
+    uint32_t last = 0xFFFFFFFFu;
+    for (int i = 0; i < w * h && distinct < 4096; ++i) {
+        const uint32_t px = rgba[i * 4] | (rgba[i * 4 + 1] << 8) | (rgba[i * 4 + 2] << 16);
+        if (px != last) {
+            ++distinct;
+            last = px;
+        }
+    }
+
+    if (FILE* f = std::fopen(out, "wb")) {
+        std::fprintf(f, "P6\n%d %d\n255\n", w, h);
+        for (int i = 0; i < w * h; ++i)
+            std::fwrite(&rgba[i * 4], 1, 3, f);
+        std::fclose(f);
+    }
+
+    std::printf("frames=%llu distinct-runs=%d written=%s\n",
+                static_cast<unsigned long long>(engine.host().frameSeq()), distinct, out);
+    engine.stop();
+    return 0;
+}

@@ -1,0 +1,70 @@
+// 模拟引擎：装载 ROM、跑帧、存档、电池存档。一个进程一份（核心的 system* 全局是进程级的）。
+#pragma once
+
+#include <atomic>
+#include <chrono>
+#include <string>
+#include <thread>
+
+#include "host.h"
+
+namespace vbam {
+
+class Engine {
+public:
+    Engine();
+    ~Engine();
+
+    // romPath 是真实文件路径（Android 侧由 Kotlin 先把 SAF 的 rom 拷到私有目录），
+    // batteryPath 为空表示不落盘电池存档，biosPath 为空表示用 HLE BIOS。
+    bool loadRom(const std::string& romPath,
+                 const std::string& batteryPath,
+                 const std::string& biosPath);
+
+    void start();   // 起模拟线程
+    void pause();   // 暂停（保留状态）
+    void resume();
+    void stop();    // 停线程，保留已装载的 ROM
+    void reset();   // 软复位
+
+    void setButtons(uint32_t mask) { host_.setButtons(mask); }
+    // 100 = 原速，0 = 不限速（快进）
+    void setSpeedPercent(int percent) { speed_.store(percent < 0 ? 100 : percent); }
+
+    bool saveState(int slot, const std::string& dir);
+    bool loadState(int slot, const std::string& dir);
+
+    Host& host() { return host_; }
+    Emulator* emulator() { return emu_; }
+    bool loaded() const { return emu_ != nullptr; }
+    bool isGb() const { return isGb_; }
+    int width() const { return width_; }
+    int height() const { return height_; }
+
+    // 电池存档立即落盘（退出、切后台时用）
+    void flushBattery();
+
+private:
+    void run();
+    void tickFrame();
+    void loadBattery();
+    double frameSeconds() const;
+
+    Host host_;
+    Emulator* emu_ = nullptr;
+    bool isGb_ = false;
+    int width_ = 240;
+    int height_ = 160;
+
+    std::string batteryPath_;
+    std::string stateDir_;
+
+    std::thread thread_;
+    std::atomic<bool> threadWanted_{false};
+    std::atomic<bool> paused_{true};
+    std::atomic<int> speed_{100};
+
+    int batteryCounter_ = 0;
+};
+
+}  // namespace vbam

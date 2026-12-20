@@ -1,0 +1,22 @@
+# 构建产物
+build/
+native/build*/
+.gradle/
+*.apk
+*.aab
+*.so
+*.o
+
+# 本地环境
+local.properties
+.idea/
+*.iml
+.DS_Store
+
+# 签名
+*.jks
+*.keystore
+keystore.properties
+
+# 日志
+*.log
