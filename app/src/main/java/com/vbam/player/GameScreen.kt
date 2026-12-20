@@ -75,6 +75,7 @@ fun GameScreen(
     var showSettings by remember { mutableStateOf(false) }
     var toast by remember { mutableStateOf("") }
     var fps by remember { mutableIntStateOf(0) }
+    var audioRaw by remember { mutableStateOf("") }
 
     // 前后台：只暂停/恢复，不销毁；销毁发生在退出或 ViewModel 清理时
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -119,6 +120,20 @@ fun GameScreen(
             val now = NativeCore.nativeFrameSeq(s.handle)
             fps = ((now - last) * 2).toInt()
             last = now
+        }
+    }
+
+    // 音频自检：每 0.5 秒问一次原生层「流开了没有、开了什么参数、队列里还有多少」
+    LaunchedEffect(s.handle) {
+        var retries = 0
+        while (isActive) {
+            audioRaw = NativeCore.nativeAudioStatus()
+            // 开流失败就自己重试（有些机型首次开流会因设备被占用而失败）
+            if (audioRaw.startsWith("err") && retries < 10) {
+                retries++
+                NativeCore.nativeStartAudio(48000)
+            }
+            delay(500)
         }
     }
 
@@ -195,6 +210,26 @@ fun GameScreen(
                 IconButton(onClick = { showMenu = true }) {
                     Icon(Icons.Filled.Menu, "菜单", tint = Color.White)
                 }
+            }
+        }
+
+        // 音频角标：绿色＝流正常（采样率 / 队列毫秒），红色＝开流失败（带错误码）
+        audioLabel(audioRaw)?.let { (label, tint) ->
+            Surface(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
+                    .padding(top = 6.dp, start = 8.dp),
+                shape = RoundedCornerShape(10.dp),
+                color = Color(0x73000000),
+            ) {
+                Text(
+                    label,
+                    Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                    color = tint,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                )
             }
         }
 
@@ -304,5 +339,20 @@ fun GameScreen(
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             SettingsScreen(store = store, onBack = { showSettings = false })
         }
+    }
+}
+
+/** 把 "ok:<rate>:<queued>:<state>" / "err:<open>:<last>" 翻译成人看得懂的角标。 */
+private fun audioLabel(raw: String): Pair<String, Color>? {
+    if (raw.isBlank()) return null
+    val p = raw.split(':')
+    if (p.size < 3) return null
+    return if (p[0] == "ok") {
+        val rate = p[1].toIntOrNull() ?: 0
+        val queued = p[2].toIntOrNull() ?: 0
+        val ms = if (rate > 0) queued * 1000 / (rate * 4) else 0
+        "A ${rate / 1000}k ${ms}ms" to Color(0xFF7BD88F)
+    } else {
+        "A ERR ${p[1]}/${p[2]}" to Color(0xFFFF7A7A)
     }
 }

@@ -29,6 +29,8 @@ std::string jstr(JNIEnv* env, jstring s)
 namespace vbam {
 bool startAudio(int sampleRate);
 void stopAudio();
+bool audioRunning();
+std::string audioStatus();
 }  // namespace vbam
 
 extern "C" {
@@ -160,6 +162,26 @@ JNIEXPORT jint JNICALL
 Java_com_vbam_player_NativeCore_nativeAudioQueued(JNIEnv*, jobject)
 {
     return vbam::audioRing().availableBytes();
+}
+
+// 单独开声：不依赖 Activity 生命周期回调的时序，open() 成功就可以直接开流
+JNIEXPORT void JNICALL
+Java_com_vbam_player_NativeCore_nativeStartAudio(JNIEnv*, jobject, jint sampleRate)
+{
+    vbam::startAudio(sampleRate > 0 ? sampleRate : 48000);
+}
+
+JNIEXPORT void JNICALL
+Java_com_vbam_player_NativeCore_nativeStopAudio(JNIEnv*, jobject)
+{
+    vbam::stopAudio();
+}
+
+// "ok:<rate>:<queuedBytes>:<streamState>" 或 "err:<openResult>:<lastError>"
+JNIEXPORT jstring JNICALL
+Java_com_vbam_player_NativeCore_nativeAudioStatus(JNIEnv* env, jobject)
+{
+    return env->NewStringUTF(vbam::audioStatus().c_str());
 }
 
 }  // extern "C"

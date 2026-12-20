@@ -55,8 +55,13 @@ int main(int argc, char** argv)
         std::fclose(f);
     }
 
+    const auto& st = vbam::audioStats();
     std::printf("frames=%llu distinct-runs=%d written=%s\n",
                 static_cast<unsigned long long>(engine.host().frameSeq()), distinct, out);
+    std::printf("audio: calls=%llu bytes=%llu peak=%llu\n",
+                static_cast<unsigned long long>(st.calls.load()),
+                static_cast<unsigned long long>(st.bytes.load()),
+                static_cast<unsigned long long>(st.peak.load()));
     engine.stop();
     return 0;
 }

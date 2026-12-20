@@ -42,6 +42,9 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
 
         val s = Session(handle, info[0], info[1], info[2] == 1)
         NativeCore.nativeStart(handle)
+        // 进游戏就把声音开起来：不再等 ON_RESUME，避免「Activity 已经 RESUMED、
+        // 观察者后注册」导致音频流永远没被创建的时序坑（表现就是有画面没声音）。
+        NativeCore.nativeStartAudio(48000)
         NativeCore.nativeSetSpeed(handle, 100)
         currentRom = rom
         session = s
@@ -55,7 +58,10 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun resume() {
-        session?.let { NativeCore.nativeResume(it.handle, 48000) }
+        session?.let {
+            NativeCore.nativeResume(it.handle, 48000)
+            NativeCore.nativeStartAudio(48000)  // 幂等：已在跑就直接返回
+        }
     }
 
     /** 退出游戏：先落盘电池存档再销毁。 */

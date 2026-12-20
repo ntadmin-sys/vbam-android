@@ -22,6 +22,9 @@ object NativeCore {
     external fun nativeSaveState(handle: Long, slot: Int, dir: String): Boolean
     external fun nativeLoadState(handle: Long, slot: Int, dir: String): Boolean
     external fun nativeAudioQueued(): Int
+    external fun nativeStartAudio(sampleRate: Int)
+    external fun nativeStopAudio()
+    external fun nativeAudioStatus(): String
 }
 
 /** 与核心内部位序一致的按键掩码（VBA 传统掩码）。 */

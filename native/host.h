@@ -60,6 +60,15 @@ private:
 
 AudioRing& audioRing();
 
+// 音频统计：CLI 用来判断「核心到底有没有把采样送下来」
+struct AudioStats {
+    std::atomic<uint64_t> bytes{0};
+    std::atomic<uint64_t> peak{0};   // 绝对值最大的一次采样
+    std::atomic<uint64_t> calls{0};
+};
+
+AudioStats& audioStats();
+
 // 把 mc 线程的 SoundDriver::write 灌进环形缓冲
 class RingSoundDriver : public SoundDriver {
 public:
@@ -72,7 +81,25 @@ public:
     void reset() override { audioRing().clear(); }
     void resume() override {}
     // __LIBRETRO__ 配置下 length 是「16bit 采样个数」，不是字节数
-    void write(uint16_t* finalWave, int length) override { audioRing().write(finalWave, length * 2); }
+    void write(uint16_t* finalWave, int length) override
+    {
+        if (!finalWave || length <= 0) return;
+        auto& st = audioStats();
+        st.calls.fetch_add(1, std::memory_order_relaxed);
+        st.bytes.fetch_add(static_cast<uint64_t>(length) * 2, std::memory_order_relaxed);
+        int peak = 0;
+        for (int i = 0; i < length; ++i) {
+            const int v = static_cast<int16_t>(finalWave[i]);
+            const int a = v < 0 ? -v : v;
+            if (a > peak) peak = a;
+        }
+        uint64_t cur = st.peak.load(std::memory_order_relaxed);
+        while (peak > static_cast<int>(cur) &&
+               !st.peak.compare_exchange_weak(cur, static_cast<uint64_t>(peak),
+                                              std::memory_order_relaxed)) {
+        }
+        audioRing().write(finalWave, length * 2);
+    }
     void setThrottle(unsigned short) override {}
 
 private:

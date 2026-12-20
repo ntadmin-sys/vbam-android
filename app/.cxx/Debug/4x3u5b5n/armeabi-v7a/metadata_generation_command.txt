@@ -1,0 +1,21 @@
+                        -H/home/user/Doubao/chats/38461262359178754/vbam-android/native
+-DCMAKE_SYSTEM_NAME=Android
+-DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+-DCMAKE_SYSTEM_VERSION=26
+-DANDROID_PLATFORM=android-26
+-DANDROID_ABI=armeabi-v7a
+-DCMAKE_ANDROID_ARCH_ABI=armeabi-v7a
+-DANDROID_NDK=/home/user/android-sdk/ndk/27.0.12077973
+-DCMAKE_ANDROID_NDK=/home/user/android-sdk/ndk/27.0.12077973
+-DCMAKE_TOOLCHAIN_FILE=/home/user/android-sdk/ndk/27.0.12077973/build/cmake/android.toolchain.cmake
+-DCMAKE_MAKE_PROGRAM=/usr/bin/ninja
+-DCMAKE_CXX_FLAGS=-O3 -ffast-math
+-DCMAKE_LIBRARY_OUTPUT_DIRECTORY=/home/user/Doubao/chats/38461262359178754/vbam-android/app/build/intermediates/cxx/Debug/4x3u5b5n/obj/armeabi-v7a
+-DCMAKE_RUNTIME_OUTPUT_DIRECTORY=/home/user/Doubao/chats/38461262359178754/vbam-android/app/build/intermediates/cxx/Debug/4x3u5b5n/obj/armeabi-v7a
+-DCMAKE_BUILD_TYPE=Debug
+-B/home/user/Doubao/chats/38461262359178754/vbam-android/app/.cxx/Debug/4x3u5b5n/armeabi-v7a
+-GNinja
+-DANDROID_STL=c++_static
+-DVBAM_SRC=/home/user/Doubao/chats/38461262359178754/vbam-android/third_party/visualboyadvance-m
+                        Build command args: []
+                        Version: 2

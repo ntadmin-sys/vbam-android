@@ -1,0 +1,168 @@
+{
+	"archive" : {},
+	"artifacts" : 
+	[
+		{
+			"path" : "libvbamhost.a"
+		}
+	],
+	"backtrace" : 1,
+	"backtraceGraph" : 
+	{
+		"commands" : 
+		[
+			"add_library",
+			"target_link_libraries"
+		],
+		"files" : 
+		[
+			"CMakeLists.txt"
+		],
+		"nodes" : 
+		[
+			{
+				"file" : 0
+			},
+			{
+				"command" : 0,
+				"file" : 0,
+				"line" : 104,
+				"parent" : 0
+			},
+			{
+				"command" : 1,
+				"file" : 0,
+				"line" : 105,
+				"parent" : 0
+			}
+		]
+	},
+	"compileGroups" : 
+	[
+		{
+			"compileCommandFragments" : 
+			[
+				{
+					"fragment" : "-g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -march=armv7-a -mthumb -Wformat -Werror=format-security  -O3 -ffast-math -fno-limit-debug-info  -fPIC"
+				},
+				{
+					"fragment" : "-std=gnu++17"
+				}
+			],
+			"defines" : 
+			[
+				{
+					"backtrace" : 2,
+					"define" : "AFFINE_BG_UNIFIED"
+				},
+				{
+					"backtrace" : 2,
+					"define" : "C_CORE"
+				},
+				{
+					"backtrace" : 2,
+					"define" : "FINAL_VERSION"
+				},
+				{
+					"backtrace" : 2,
+					"define" : "NO_DEBUGGER"
+				},
+				{
+					"backtrace" : 2,
+					"define" : "NO_LINK"
+				},
+				{
+					"backtrace" : 2,
+					"define" : "NO_PNG"
+				},
+				{
+					"backtrace" : 2,
+					"define" : "VBAM_VERSION=\"2.2.3-native\""
+				},
+				{
+					"backtrace" : 2,
+					"define" : "__LIBRETRO__"
+				}
+			],
+			"includes" : 
+			[
+				{
+					"backtrace" : 2,
+					"path" : "/home/user/Doubao/chats/38461262359178754/vbam-android/third_party/visualboyadvance-m"
+				},
+				{
+					"backtrace" : 2,
+					"path" : "/home/user/Doubao/chats/38461262359178754/vbam-android/third_party/visualboyadvance-m/src"
+				},
+				{
+					"backtrace" : 2,
+					"path" : "/home/user/Doubao/chats/38461262359178754/vbam-android/third_party/visualboyadvance-m/third_party/include"
+				},
+				{
+					"backtrace" : 2,
+					"path" : "/home/user/Doubao/chats/38461262359178754/vbam-android/third_party/visualboyadvance-m/third_party/include/stb"
+				}
+			],
+			"language" : "CXX",
+			"languageStandard" : 
+			{
+				"backtraces" : 
+				[
+					1
+				],
+				"standard" : "17"
+			},
+			"sourceIndexes" : 
+			[
+				0,
+				1
+			],
+			"sysroot" : 
+			{
+				"path" : "/home/user/android-sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/sysroot"
+			}
+		}
+	],
+	"dependencies" : 
+	[
+		{
+			"backtrace" : 2,
+			"id" : "vbamcore::@6890427a1f51a3e7e1df"
+		}
+	],
+	"id" : "vbamhost::@6890427a1f51a3e7e1df",
+	"name" : "vbamhost",
+	"nameOnDisk" : "libvbamhost.a",
+	"paths" : 
+	{
+		"build" : ".",
+		"source" : "."
+	},
+	"sourceGroups" : 
+	[
+		{
+			"name" : "Source Files",
+			"sourceIndexes" : 
+			[
+				0,
+				1
+			]
+		}
+	],
+	"sources" : 
+	[
+		{
+			"backtrace" : 1,
+			"compileGroupIndex" : 0,
+			"path" : "host.cpp",
+			"sourceGroupIndex" : 0
+		},
+		{
+			"backtrace" : 1,
+			"compileGroupIndex" : 0,
+			"path" : "engine.cpp",
+			"sourceGroupIndex" : 0
+		}
+	],
+	"type" : "STATIC_LIBRARY"
+}

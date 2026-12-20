@@ -15,6 +15,12 @@ namespace vbam {
 Emulator* currentEmulator();
 bool currentEmulatorIsGb();
 
+AudioStats& audioStats()
+{
+    static AudioStats stats;
+    return stats;
+}
+
 AudioRing& audioRing()
 {
     static AudioRing ring;

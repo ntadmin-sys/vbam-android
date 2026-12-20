@@ -1,0 +1,5 @@
+/home/user/Doubao/chats/38461262359178754/vbam-android/app/.cxx/Debug/4x3u5b5n/arm64-v8a/CMakeFiles/vbamcore.dir
+/home/user/Doubao/chats/38461262359178754/vbam-android/app/.cxx/Debug/4x3u5b5n/arm64-v8a/CMakeFiles/vbamhost.dir
+/home/user/Doubao/chats/38461262359178754/vbam-android/app/.cxx/Debug/4x3u5b5n/arm64-v8a/CMakeFiles/vbamcore_jni.dir
+/home/user/Doubao/chats/38461262359178754/vbam-android/app/.cxx/Debug/4x3u5b5n/arm64-v8a/CMakeFiles/edit_cache.dir
+/home/user/Doubao/chats/38461262359178754/vbam-android/app/.cxx/Debug/4x3u5b5n/arm64-v8a/CMakeFiles/rebuild_cache.dir
