@@ -50,12 +50,13 @@ std::atomic<uint32_t> g_bkWrite{0};
 std::atomic<uint32_t> g_bkLastAddr{0};
 std::atomic<uint32_t> g_bkLastVal{0};
 
-std::atomic<uint32_t> g_hist[8];
+std::atomic<uint32_t> g_hist[32];
 std::atomic<uint32_t> g_firstAddr{0};
 std::atomic<uint32_t> g_firstVal{0};
 std::atomic<bool> g_promoteToFlash{false};
 std::atomic<int> g_seq{0};
 std::atomic<uint32_t> g_writesAtPromote{0};
+std::atomic<uint32_t> g_permissive{0};
 std::atomic<bool> g_demoted{false};
 std::atomic<bool> g_promoted{false};
 
@@ -64,7 +65,25 @@ void onMemWrite(uint32_t addr, int /*size*/, uint32_t value)
     if ((addr >> 24) != 0x0E) return;
     const uint8_t b = static_cast<uint8_t>(value & 0xFF);
     const uint32_t idx = g_bkWrite.fetch_add(1, std::memory_order_relaxed);
-    if (idx < 8) g_hist[idx].store(((addr & 0x00FFFFFFu) << 8) | b, std::memory_order_relaxed);
+    g_hist[idx & 31].store(((addr & 0x00FFFFFFu) << 8) | b, std::memory_order_relaxed);
+
+    // 宽容写入：FLASH 模式下，凡是不属于命令地址（0x5555/0x2AAA）且状态机空闲的写，
+    // 除了交给核心按协议处理，也直接落到芯片缓冲区——映射方式与 flashRead 完全一致，
+    // 所以游戏写完立刻回读一定能读到自己写进去的字节。这样「先探 FLASH、再按
+    // SRAM 打法直接灌数据」的改版 ROM 就不会再卡在保存失败。
+    {
+        GBA& gba = CurrentGBA();
+        const uint32_t a16 = addr & 0xFFFF;
+        if (gba.saveType == GBA_SAVE_FLASH && gba.flashState == 0 &&
+            a16 != 0x5555 && a16 != 0x2AAA && a16 != 0x5554) {
+            const uint32_t off = (static_cast<uint32_t>(gba.flashBank) << 16) + a16;
+            if (off < sizeof(gba.flashSaveMemory)) {
+                gba.flashSaveMemory[off] = b;
+                gba.systemSaveUpdateCounter = SYSTEM_SAVE_UPDATED;
+                g_permissive.fetch_add(1, std::memory_order_relaxed);
+            }
+        }
+    }
     if (idx == 0) {
         g_firstAddr.store(addr, std::memory_order_relaxed);
         g_firstVal.store(b, std::memory_order_relaxed);
@@ -272,6 +291,7 @@ bool Engine::loadRom(const std::string& romPath, const std::string& batteryPath,
         g_demoted.store(false);
         g_seq.store(0);
         g_writesAtPromote.store(0);
+        g_permissive.store(0);
         for (auto& h : g_hist) h.store(0);
         emu_->g_vbam_script_mem_write = &onMemWrite;
         emu_->g_vbam_script_has_write_hooks = 1;
@@ -419,15 +439,19 @@ std::string Engine::diagLine()
     out += line;
     out += line;
 
-    // 前 8 条备份区写命令原样列出：能一眼看出它在说 FLASH 命令还是直接灌数据
-    out += "\nh=";
-    for (int i = 0; i < 8; ++i) {
-        const uint32_t v = g_hist[i].load(std::memory_order_relaxed);
-        if (!v) break;
-        std::snprintf(line, sizeof(line), "%s%06X:%02X", i ? " " : "",
+    // 最近 10 条备份区写入（地址:值），看它此刻到底在做什么
+    const uint32_t total = g_bkWrite.load(std::memory_order_relaxed);
+    const uint32_t start = total > 32 ? total - 10 : 0;
+    out += "\nlast=";
+    for (uint32_t i = start; i < total && i < start + 10; ++i) {
+        const uint32_t v = g_hist[i & 31].load(std::memory_order_relaxed);
+        std::snprintf(line, sizeof(line), "%s%06X:%02X", i == start ? "" : " ",
                       (v >> 8) & 0xFFFFFFu, v & 0xFF);
         out += line;
     }
+    std::snprintf(line, sizeof(line), "\npm=%u",
+                  g_permissive.load(std::memory_order_relaxed));
+    out += line;
     return out;
 }
 
