@@ -42,6 +42,23 @@ uint16_t systemGbPalette[24];
 extern std::unique_ptr<SoundDriver> soundDriver;
 
 namespace vbam {
+// ---- 备份区写命令追踪 ----------------------------------------------------
+// 核心自带的脚本钩子会为每次内存写回调一次，我们只统计落到 0x0E000000
+// （SRAM/FLASH 备份区）的写，用来判断游戏到底有没有对存档芯片下命令。
+namespace {
+std::atomic<uint32_t> g_bkWrite{0};
+std::atomic<uint32_t> g_bkLastAddr{0};
+std::atomic<uint32_t> g_bkLastVal{0};
+
+void onMemWrite(uint32_t addr, int /*size*/, uint32_t value)
+{
+    if ((addr >> 24) != 0x0E) return;
+    g_bkWrite.fetch_add(1, std::memory_order_relaxed);
+    g_bkLastAddr.store(addr, std::memory_order_relaxed);
+    g_bkLastVal.store(value & 0xFF, std::memory_order_relaxed);
+}
+} // namespace
+
 
 Engine* g_engine = nullptr;
 
@@ -208,6 +225,12 @@ bool Engine::loadRom(const std::string& romPath, const std::string& batteryPath,
         host_.Log(::soundDriver ? "sound: driver installed" : "sound: NULL driver (silent)");
         gba.CPUReset();
         emu_ = &gba;
+        // 打开备份区写追踪：游戏每次写 0x0E000000 区都会累加计数
+        g_bkWrite.store(0);
+        g_bkLastAddr.store(0);
+        g_bkLastVal.store(0);
+        emu_->g_vbam_script_mem_write = &onMemWrite;
+        emu_->g_vbam_script_has_write_hooks = 1;
     }
 
     emulating = 1;
@@ -336,11 +359,15 @@ std::string Engine::diagLine()
         }
         std::snprintf(buf, sizeof(buf),
                       "t=%d fl=%d rs=%d st=%d nz=%d up=%d\n"
-                      "sav=%ld pc=%08X fr=%lld au=%llu",
+                      "sav=%ld pc=%08X fr=%lld au=%llu\n"
+                      "wr=%u wlast=%08X:%02X",
                       gba.saveType, gba.g_flashSize, gba.flashReadState,
                       gba.flashState, nz, gba.systemSaveUpdateCounter,
                       savBytes, gba.reg[15].I, static_cast<long long>(frames_),
-                      static_cast<unsigned long long>(st.calls));
+                      static_cast<unsigned long long>(st.calls),
+                      g_bkWrite.load(std::memory_order_relaxed),
+                      g_bkLastAddr.load(std::memory_order_relaxed),
+                      g_bkLastVal.load(std::memory_order_relaxed));
     }
     return std::string(buf);
 }
