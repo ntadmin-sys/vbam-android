@@ -4,7 +4,9 @@
 
 #include <cmath>
 #include <cstring>
+#include <mutex>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 #include "engine.h"
@@ -12,9 +14,30 @@
 
 namespace {
 
+// 活着的引擎句柄登记表。UI 层可能比原生对象活得久（退出游戏时先 nativeDestroy，
+// 随后 Compose 的 onDispose 还会调一次 releaseAll），所以每个 JNI 入口都必须先确认
+// 句柄还在表里，不能直接 reinterpret_cast 就当有效指针用。
+std::mutex g_registryMutex;
+std::unordered_set<vbam::Engine*> g_engines;
+
 vbam::Engine* engineFrom(jlong handle)
 {
-    return reinterpret_cast<vbam::Engine*>(handle);
+    if (handle == 0) return nullptr;
+    auto* e = reinterpret_cast<vbam::Engine*>(handle);
+    std::lock_guard<std::mutex> lock(g_registryMutex);
+    return g_engines.count(e) != 0 ? e : nullptr;
+}
+
+void registerEngine(vbam::Engine* e)
+{
+    std::lock_guard<std::mutex> lock(g_registryMutex);
+    g_engines.insert(e);
+}
+
+void unregisterEngine(vbam::Engine* e)
+{
+    std::lock_guard<std::mutex> lock(g_registryMutex);
+    g_engines.erase(e);
 }
 
 std::string jstr(JNIEnv* env, jstring s)
@@ -41,7 +64,9 @@ extern "C" {
 JNIEXPORT jlong JNICALL
 Java_com_vbam_player_NativeCore_nativeCreate(JNIEnv*, jobject)
 {
-    return reinterpret_cast<jlong>(new vbam::Engine());
+    auto* e = new vbam::Engine();
+    registerEngine(e);
+    return reinterpret_cast<jlong>(e);
 }
 
 JNIEXPORT jintArray JNICALL
@@ -121,7 +146,10 @@ JNIEXPORT void JNICALL
 Java_com_vbam_player_NativeCore_nativeDestroy(JNIEnv*, jobject, jlong handle)
 {
     vbam::stopAudio();
-    delete engineFrom(handle);
+    auto* e = engineFrom(handle);
+    if (!e) return;              // 已经销毁过（或句柄无效），什么也不做
+    unregisterEngine(e);         // 先从登记表摘掉，后续任何 JNI 调用都会拿到 nullptr
+    delete e;
 }
 
 JNIEXPORT void JNICALL

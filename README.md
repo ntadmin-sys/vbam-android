@@ -255,3 +255,13 @@ tombstone 落在 `Emulator::systemGetClock()+8 ← GBA::CPUReset()+17940 ← Eng
 - **截图**：菜单 → 截图，存到系统相册 `Pictures/VBAM/`。
 - **即时存档槽**从 4 个扩到 10 个。
 
+## 1.1：修退出时的野句柄
+
+tombstone 落在 `nativeSetButtons+12 ← PadState.releaseAll ← GameScreen onDispose`，`x8` 是一串错位地址，说明 JNI 拿到的 `Engine*` 已经是被释放的对象。
+
+原因：退出游戏时 `vm.close()` 先 `nativeDestroy` 释放引擎，随后 Compose 的 `onDispose` 又调了一次 `pad.releaseAll()` → `nativeSetButtons(旧handle, 0)`，`reinterpret_cast` 之后直接解引用野指针。
+
+改法：
+- **JNI 层加句柄登记表**：`nativeCreate` 登记、`nativeDestroy` 摘除，`engineFrom()` 先查表再返回指针。任何失效句柄的调用都变成安全空操作（`nativeCopyFrame`、`nativeSetButtons`、存档、金手指等全部入口都受益）。
+- **Kotlin 侧** `PadState` 增加 `alive` 标志与 `close()`，退出时先 `pad.close()` 再销毁引擎，`releaseAll` 也包了 `runCatching`。
+

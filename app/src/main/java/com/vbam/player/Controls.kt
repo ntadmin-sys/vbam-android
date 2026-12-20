@@ -26,16 +26,29 @@ import androidx.compose.ui.unit.sp
 class PadState(private val handle: Long) {
     private var mask = 0
 
+    /** 引擎销毁后置 false：界面可能比原生对象活得久，不能拿旧 handle 继续写。 */
+    @Volatile
+    private var alive = true
+
     @Synchronized
     fun press(bit: Int, down: Boolean) {
+        if (!alive) return
         mask = if (down) mask or bit else mask and bit.inv()
         NativeCore.nativeSetButtons(handle, mask)
     }
 
     @Synchronized
     fun releaseAll() {
+        if (!alive) return
         mask = 0
-        NativeCore.nativeSetButtons(handle, 0)
+        // nativeSetButtons 走的是登记表校验，句柄失效时是安全的空操作
+        runCatching { NativeCore.nativeSetButtons(handle, 0) }
+    }
+
+    @Synchronized
+    fun close() {
+        alive = false
+        mask = 0
     }
 }
 

@@ -234,6 +234,7 @@ fun GameScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 IconButton(onClick = {
+                    pad.close()      // 先停按键写入，再销毁引擎
                     vm.close()
                     onExit()
                 }) {
