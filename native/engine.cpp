@@ -288,6 +288,7 @@ bool Engine::loadRom(const std::string& romPath, const std::string& batteryPath,
         host_.Log(::soundDriver ? "sound: driver installed" : "sound: NULL driver (silent)");
         gba.CPUReset();
         emu_ = &gba;
+        loadTime_ = std::chrono::steady_clock::now();
         // 打开备份区写追踪：游戏每次写 0x0E000000 区都会累加计数
         g_bkWrite.store(0);
         g_bkLastAddr.store(0);
@@ -523,6 +524,13 @@ void Engine::flushBattery()
     }
     // 写档限流：存档扫描期间每帧都会置位更新计数，不能每帧都刷 128KB
     const auto now = std::chrono::steady_clock::now();
+    // 开局这十来秒是游戏自己的「检查/清空备份记忆」阶段，它会往芯片里灌一堆 0x00。
+    // 把那一段也写进 .sav 的话，下次启动游戏就会读到「全 0」的坏档，白白再清一次。
+    // 真正的存档动作总发生在玩家进入游戏之后，所以这段时间一律不落盘。
+    if (now - loadTime_ < std::chrono::seconds(12)) {
+        emu_->systemSaveUpdateCounter = 0;
+        return;
+    }
     if (now - lastFlush_ < std::chrono::seconds(2)) {
         emu_->systemSaveUpdateCounter = 0;
         return;

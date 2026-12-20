@@ -89,6 +89,7 @@ private:
 
     std::atomic<long long> frames_{0};
     std::chrono::steady_clock::time_point lastFlush_{};
+    std::chrono::steady_clock::time_point loadTime_{};
     std::string batteryPath_;
     std::string stateDir_;
 
