@@ -143,6 +143,34 @@ fun GamepadOverlay(
     }
 }
 
+/** 横向胶囊键：宽高分开给，SELECT/START 这种长名字用它。 */
+@Composable
+private fun PadKeyWide(
+    label: String,
+    bit: Int,
+    pad: PadState,
+    alpha: Float,
+    width: Int,
+    height: Int,
+    shape: Shape,
+) {
+    Box(
+        Modifier
+            .size(width.dp, height.dp)
+            .alpha(alpha)
+            .background(Color.White, shape)
+            .holdable(bit, pad),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            label,
+            color = Color(0xFF101014),
+            fontSize = (height / 2.4f).sp,
+            fontWeight = FontWeight.Bold,
+        )
+    }
+}
+
 /**
  * 竖屏专用面板：手柄放在画面下方独立一块里，不再浮在像素上。
  * 竖屏屏幕窄，十字键和 AB 各自竖排，中间塞 SELECT/START。
@@ -170,6 +198,23 @@ fun GamepadPanel(
                 PadKey("R", GameKeys.R, pad, alpha, dp(44), RoundedCornerShape(14.dp))
             }
 
+            Spacer(Modifier.height(4.dp))
+
+            // SELECT / START 上移一层，横着并排放在十字键和 AB 上面
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                PadKeyWide(
+                    "SELECT", GameKeys.SELECT, pad, alpha, dp(96), dp(34), RoundedCornerShape(dp(17).dp)
+                )
+                Spacer(Modifier.width(dp(16).dp))
+                PadKeyWide(
+                    "START", GameKeys.START, pad, alpha, dp(96), dp(34), RoundedCornerShape(dp(17).dp)
+                )
+            }
+
             Spacer(Modifier.height(6.dp))
 
             Row(
@@ -185,14 +230,6 @@ fun GamepadPanel(
                         PadKey("→", GameKeys.RIGHT, pad, alpha, dp(46))
                     }
                     PadKey("↓", GameKeys.DOWN, pad, alpha, dp(46))
-                }
-
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    PadKey("SELECT", GameKeys.SELECT, pad, alpha, dp(40), RoundedCornerShape(20.dp))
-                    PadKey("START", GameKeys.START, pad, alpha, dp(40), RoundedCornerShape(20.dp))
                 }
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
