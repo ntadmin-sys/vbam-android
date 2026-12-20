@@ -50,28 +50,51 @@ std::atomic<uint32_t> g_bkWrite{0};
 std::atomic<uint32_t> g_bkLastAddr{0};
 std::atomic<uint32_t> g_bkLastVal{0};
 
+std::atomic<uint32_t> g_hist[8];
 std::atomic<uint32_t> g_firstAddr{0};
 std::atomic<uint32_t> g_firstVal{0};
 std::atomic<bool> g_promoteToFlash{false};
+std::atomic<int> g_seq{0};
+std::atomic<uint32_t> g_writesAtPromote{0};
+std::atomic<bool> g_demoted{false};
 std::atomic<bool> g_promoted{false};
 
 void onMemWrite(uint32_t addr, int /*size*/, uint32_t value)
 {
     if ((addr >> 24) != 0x0E) return;
     const uint8_t b = static_cast<uint8_t>(value & 0xFF);
-    if (g_bkWrite.fetch_add(1, std::memory_order_relaxed) == 0) {
+    const uint32_t idx = g_bkWrite.fetch_add(1, std::memory_order_relaxed);
+    if (idx < 8) g_hist[idx].store(((addr & 0x00FFFFFFu) << 8) | b, std::memory_order_relaxed);
+    if (idx == 0) {
         g_firstAddr.store(addr, std::memory_order_relaxed);
         g_firstVal.store(b, std::memory_order_relaxed);
     }
     g_bkLastAddr.store(addr, std::memory_order_relaxed);
     g_bkLastVal.store(b, std::memory_order_relaxed);
-    // SRAM 优先模式下，一旦看到 FLASH 的解锁命令 0xAA@0x0E005555，
-    // 立刻切到 FLASH 协议（零售卡带/正版 Pokémon 都是这条路径）。
-    if (g_promoteToFlash.load(std::memory_order_relaxed) && addr == 0x0E005555 && b == 0xAA) {
-        g_promoteToFlash.store(false, std::memory_order_relaxed);
-        g_promoted.store(true, std::memory_order_relaxed);
-        GBA& gba = CurrentGBA();
-        gba.SetSaveType(GBA_SAVE_FLASH);
+    // 升级到 FLASH 的条件要足够严格：必须走完 AA@0x5555 → 55@0x2AAA → 命令@0x5555
+    // 三步。只看到一条 0xAA 就升级是错的——很多改版 ROM 会先探一下 FLASH ID，
+    // 探不通就改用「直接写数据」的 SRAM 打法，这时如果还留在 FLASH 模式，
+    // 它的数据写会全部被丢掉，于是永远卡在「保存失败 / 正在进行检查」。
+    if (g_promoteToFlash.load(std::memory_order_relaxed)) {
+        const uint32_t a16 = addr & 0xFFFF;
+        int seq = g_seq.load(std::memory_order_relaxed);
+        if (a16 == 0x5554 && (value & 0xFFFF) == 0x55AA) {
+            g_seq.store(1, std::memory_order_relaxed);   // 半字写：AA 与 55 一次进来
+        } else if (a16 == 0x5555 && b == 0xAA) {
+            g_seq.store(1, std::memory_order_relaxed);
+        } else if (seq == 1 && a16 == 0x2AAA && b == 0x55) {
+            g_seq.store(2, std::memory_order_relaxed);
+        } else if (seq == 2 && a16 == 0x5555 &&
+                   (b == 0x90 || b == 0xA0 || b == 0x80 || b == 0xF0 || b == 0xB0)) {
+            g_seq.store(0, std::memory_order_relaxed);
+            g_promoteToFlash.store(false, std::memory_order_relaxed);
+            g_promoted.store(true, std::memory_order_relaxed);
+            g_writesAtPromote.store(g_bkWrite.load(std::memory_order_relaxed),
+                                    std::memory_order_relaxed);
+            CurrentGBA().SetSaveType(GBA_SAVE_FLASH);
+        } else {
+            g_seq.store(0, std::memory_order_relaxed);
+        }
     }
 }
 } // namespace
@@ -246,6 +269,10 @@ bool Engine::loadRom(const std::string& romPath, const std::string& batteryPath,
         g_firstAddr.store(0);
         g_firstVal.store(0);
         g_promoted.store(false);
+        g_demoted.store(false);
+        g_seq.store(0);
+        g_writesAtPromote.store(0);
+        for (auto& h : g_hist) h.store(0);
         emu_->g_vbam_script_mem_write = &onMemWrite;
         emu_->g_vbam_script_has_write_hooks = 1;
     }
@@ -352,46 +379,56 @@ std::string Engine::saveDiag()
 std::string Engine::diagLine()
 {
     if (!emu_) return "no rom";
-    char buf[256];
     if (isGb_) {
-        GB& gb = CurrentGB();
+        char buf[64];
         std::snprintf(buf, sizeof(buf), "GB pc=%04X fr=%lld",
-                      gb.PC.W, static_cast<long long>(frames_));
-    } else {
-        GBA& gba = CurrentGBA();
-        const AudioStats& st = audioStats();
-        // nz = 128KB flash 缓冲区里「非 0xFF」的字节数。全新卡带是擦除态，应当为 0；
-        // 只要游戏真的写过，这个数就会涨——它比 flashState 更能证明写入动作有没有发生。
-        int nz = 0;
-        const uint8_t* p = gba.flashSaveMemory;
-        for (int i = 0, n = gba.g_flashSize; i < n; ++i)
-            if (p[i] != 0xFF) ++nz;
-        long savBytes = -1;
-        if (!batteryPath_.empty()) {
-            if (FILE* f = std::fopen(batteryPath_.c_str(), "rb")) {
-                std::fseek(f, 0, SEEK_END);
-                savBytes = std::ftell(f);
-                std::fclose(f);
-            }
-        }
-        std::snprintf(buf, sizeof(buf),
-                      "t=%d fl=%d rs=%d st=%d nz=%d up=%d\n"
-                      "sav=%ld pc=%08X fr=%lld au=%llu\n"
-                      "wr=%u wlast=%08X:%02X\n"
-                      "first=%08X:%02X promo=%d",
-                      gba.saveType, gba.g_flashSize, gba.flashReadState,
-                      gba.flashState, nz, gba.systemSaveUpdateCounter,
-                      savBytes, gba.reg[15].I, static_cast<long long>(frames_),
-                      static_cast<unsigned long long>(st.calls),
-                      g_bkWrite.load(std::memory_order_relaxed),
-                      g_bkLastAddr.load(std::memory_order_relaxed),
-                      g_bkLastVal.load(std::memory_order_relaxed),
-                      gba.systemSaveUpdateCounter,
-                      g_firstAddr.load(std::memory_order_relaxed),
-                      g_firstVal.load(std::memory_order_relaxed),
-                      g_promoted.load(std::memory_order_relaxed) ? 1 : 0);
+                      CurrentGB().PC.W, static_cast<long long>(frames_));
+        return std::string(buf);
     }
-    return std::string(buf);
+    GBA& gba = CurrentGBA();
+    const AudioStats& st = audioStats();
+
+    // nz = 芯片缓冲区里非 0xFF 的字节数：擦除态应为 0，写入成功必然上涨
+    int nz = 0;
+    for (int i = 0, n = gba.g_flashSize; i < n; ++i)
+        if (gba.flashSaveMemory[i] != 0xFF) ++nz;
+
+    long savBytes = -1;
+    if (!batteryPath_.empty()) {
+        if (FILE* f = std::fopen(batteryPath_.c_str(), "rb")) {
+            std::fseek(f, 0, SEEK_END);
+            savBytes = std::ftell(f);
+            std::fclose(f);
+        }
+    }
+
+    char line[160];
+    std::string out;
+    std::snprintf(line, sizeof(line), "t=%d fl=%d rs=%d st=%d nz=%d up=%d",
+                  gba.saveType, gba.g_flashSize, gba.flashReadState,
+                  gba.flashState, nz, gba.systemSaveUpdateCounter);
+    out += line;
+    std::snprintf(line, sizeof(line), "\nsav=%ld pc=%08X fr=%lld au=%llu",
+                  savBytes, gba.reg[15].I, static_cast<long long>(frames_),
+                  static_cast<unsigned long long>(st.calls));
+    out += line;
+    std::snprintf(line, sizeof(line), "\nwr=%u promo=%d",
+                  g_bkWrite.load(std::memory_order_relaxed),
+                  g_promoted.load(std::memory_order_relaxed) ? 1 : 0);
+    std::snprintf(line, sizeof(line), " dm=%d", g_demoted.load(std::memory_order_relaxed) ? 1 : 0);
+    out += line;
+    out += line;
+
+    // 前 8 条备份区写命令原样列出：能一眼看出它在说 FLASH 命令还是直接灌数据
+    out += "\nh=";
+    for (int i = 0; i < 8; ++i) {
+        const uint32_t v = g_hist[i].load(std::memory_order_relaxed);
+        if (!v) break;
+        std::snprintf(line, sizeof(line), "%s%06X:%02X", i ? " " : "",
+                      (v >> 8) & 0xFFFFFFu, v & 0xFF);
+        out += line;
+    }
+    return out;
 }
 
 void Engine::loadBattery()
@@ -477,6 +514,26 @@ void Engine::run()
         const auto start = clock::now();
         tickFrame();
         if (emu_->systemSaveUpdateCounter > 0) flushBattery();
+
+        // 自愈：已经升级成 FLASH，但升级后又写了 5 万次仍然一个字节都没进芯片，
+        // 说明这个 ROM 其实说的是 SRAM 语义 —— 退回 SRAM，写即生效。
+        if (!isGb_ && g_promoted.load(std::memory_order_relaxed) &&
+            (frames_.load(std::memory_order_relaxed) & 15) == 0) {
+            const uint32_t wr = g_bkWrite.load(std::memory_order_relaxed);
+            const uint32_t at = g_writesAtPromote.load(std::memory_order_relaxed);
+            if (wr > at + 50000) {
+                GBA& gba = CurrentGBA();
+                int nz = 0;
+                for (int i = 0, n = gba.g_flashSize; i < n; ++i)
+                    if (gba.flashSaveMemory[i] != 0xFF) { nz = 1; break; }
+                if (!nz) {
+                    g_promoted.store(false, std::memory_order_relaxed);
+                    g_demoted.store(true, std::memory_order_relaxed);
+                    gba.SetSaveType(GBA_SAVE_SRAM);
+                    host_.Log("save: FLASH 模式写入全被丢弃，自动退回 SRAM");
+                }
+            }
+        }
 
         const int pct = speed_.load(std::memory_order_relaxed);
         if (pct > 0) {
