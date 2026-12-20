@@ -254,6 +254,10 @@ bool Engine::loadRom(const std::string& romPath, const std::string& batteryPath,
         // 前端必须做的一步：解析存档类型，否则个别卡带会白屏卡死
         gba.flashDetectSaveType(static_cast<int>(rom.size()));
 
+        long savSizeForLog = -1;
+        long savSize = -1;
+        // 记录检测结果，便于排查
+
         // 零售卡带里没有 "FLASH1M_V" / "SRAM_V" / "EEPROM_V" 这些标记串，
         // 检测函数扫完会给 GBA_SAVE_NONE —— 直接用就等于「这台 GBA 没有存档芯片」，
         // 游戏写档必然失败（Pokémon 会甩「记录的保存失败了」）。
@@ -262,6 +266,26 @@ bool Engine::loadRom(const std::string& romPath, const std::string& batteryPath,
             // 用户在设置里手动指定了存档类型，直接听他的
             coreOptions.saveType = saveTypeOverride_;
         } else if (coreOptions.saveType == GBA_SAVE_NONE) {
+            // 关键：已有 .sav 时，按文件大小反推芯片类型。否则会在装载阶段
+            // 把 128KB 的 FLASH 存档当成「SRAM 应该只有 32KB」而判成坏档丢掉。
+            if (!batteryPath_.empty()) {
+                if (FILE* bf = std::fopen(batteryPath_.c_str(), "rb")) {
+                    std::fseek(bf, 0, SEEK_END);
+                    savSize = std::ftell(bf);
+                    std::fclose(bf);
+                }
+            }
+            savSizeForLog = savSize;
+            if (savSize == SIZE_FLASH1M || savSize == SIZE_FLASH512) {
+                coreOptions.saveType = GBA_SAVE_FLASH;
+                gba.flashSetSize(static_cast<int>(savSize));
+                goto saveTypeChosen;
+            }
+            if (savSize == 0x8000) {
+                coreOptions.saveType = GBA_SAVE_SRAM;
+                gba.flashSetSize(SIZE_FLASH1M);
+                goto saveTypeChosen;
+            }
             // 没有芯片标记串时，按「SRAM 优先」处理：
             // SRAM 模式的写是无条件的（sramWrite 直接 flashSaveMemory[addr & 0xFFFF] = b），
             // 大量中文改版/烧录卡补丁的 ROM 正是这种语义——往任意地址直接写数据再回读校验。
@@ -271,6 +295,7 @@ bool Engine::loadRom(const std::string& romPath, const std::string& batteryPath,
             gba.flashSetSize(rom.size() >= 8u * 1024u * 1024u ? SIZE_FLASH1M : SIZE_FLASH512);
             g_promoteToFlash.store(true);
         }
+    saveTypeChosen:
         if (flashSizeOverride_ == SIZE_FLASH512 || flashSizeOverride_ == SIZE_FLASH1M)
             gba.flashSetSize(flashSizeOverride_);
         if (coreOptions.saveType == GBA_SAVE_EEPROM) gba.eepromSetSize(SIZE_EEPROM_512);
@@ -278,7 +303,7 @@ bool Engine::loadRom(const std::string& romPath, const std::string& batteryPath,
         // 这会让绿宝石这类游戏的时间事件（树果、潮汐、浅滩洞穴）全部失效。
         if (rtcEnabled_) gba.rtcEnable(true);
 
-        host_.Log(("save: type=" + std::to_string(coreOptions.saveType) + " flash=" +
+        host_.Log(("save: savsize=" + std::to_string(savSizeForLog) + " type=" + std::to_string(coreOptions.saveType) + " flash=" +
                    std::to_string(gba.g_flashSize) + " rom=" + std::to_string(rom.size()))
                       .c_str());
 

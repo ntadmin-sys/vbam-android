@@ -18,13 +18,14 @@ int main(int argc, char** argv)
     }
     const int frames = argc > 2 ? std::atoi(argv[2]) : 120;
     const char* out = argc > 3 ? argv[3] : "frame.ppm";
+    const char* battery = argc > 4 ? argv[4] : "";
 
     // VBAM_RELOAD=1：装载 → 跑几帧 → 销毁 → 再新建引擎重装一次。
     // 这是为了复现「静态 GBA/GB 缓存了已析构 Engine 的 Host 地址」那类野指针崩溃。
     if (std::getenv("VBAM_RELOAD") != nullptr) {
         for (int round = 0; round < 2; ++round) {
             auto e = std::make_unique<vbam::Engine>();
-            if (!e->loadRom(argv[1], "", "")) {
+            if (!e->loadRom(argv[1], battery, "")) {
                 std::fprintf(stderr, "reload round %d: load failed\n", round);
                 return 1;
             }
@@ -42,7 +43,7 @@ int main(int argc, char** argv)
     }
 
     vbam::Engine engine;
-    if (!engine.loadRom(argv[1], "", "")) {
+    if (!engine.loadRom(argv[1], battery, "")) {
         std::fprintf(stderr, "load failed: %s\n", argv[1]);
         return 1;
     }
