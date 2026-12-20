@@ -1,0 +1,112 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # 不需要 Android SDK 的部分：编核心 + 跑一个自制 GBA ROM，验证真的能出画面
+  native-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: 拉取 VBA-M 核心（浅克隆）
+        run: git submodule update --init --depth 1 third_party/visualboyadvance-m
+
+      - name: 安装依赖
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake ninja-build zlib1g-dev
+
+      - name: 编译 vbamcli
+        run: |
+          cmake -S native -B native/build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build native/build -j"$(nproc)"
+
+      - name: 冒烟测试（GB 自带测试 ROM）
+        run: |
+          ./native/build/vbamcli \
+            third_party/visualboyadvance-m/src/core/test/mooneye/acceptance/boot_div-dmg0.gb \
+            90 /tmp/gb.ppm
+          python3 tools/verify_frame.py /tmp/gb.ppm
+
+      - name: 冒烟测试（自制 GBA ROM 应为全屏红）
+        run: |
+          python3 tools/make_test_rom.py /tmp/ci.gba
+          ./native/build/vbamcli /tmp/ci.gba 20 /tmp/gba.ppm
+          python3 tools/verify_frame.py /tmp/gba.ppm --expect-red
+
+      - name: 产物体积
+        run: |
+          ls -lh native/build/vbamcli
+          size --format=berkeley native/build/vbamcli | tail -1
+
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: 拉取 VBA-M 核心（浅克隆）
+        run: git submodule update --init --depth 1 third_party/visualboyadvance-m
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: 安装 NDK 与构建工具
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            --install "platforms;android-35" "build-tools;35.0.0" \
+            "ndk;27.0.12077973" "cmake;3.22.1" > /dev/null
+          echo "ndk.dir=$ANDROID_HOME/ndk/27.0.12077973" >> local.properties
+          echo "sdk.dir=$ANDROID_HOME" >> local.properties
+
+      - name: assembleDebug
+        run: ./gradlew :app:assembleDebug --stacktrace --no-daemon
+
+      - name: assembleRelease（未签名）
+        run: ./gradlew :app:assembleRelease --stacktrace --no-daemon
+
+      - name: 体积报告
+        run: |
+          for f in app/build/outputs/apk/debug/*.apk app/build/outputs/apk/release/*.apk; do
+            [ -f "$f" ] || continue
+            echo "$(du -h "$f" | cut -f1)  $f"
+          done
+          unzip -l app/build/outputs/apk/debug/app-debug.apk | grep -E "lib/|classes" | sort -k1 -n | tail -8
+          {
+            echo "### APK 体积"
+            echo '```'
+            ls -lh app/build/outputs/apk/*/*.apk
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apk-debug
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apk-release-unsigned
+          path: app/build/outputs/apk/release/*.apk
+          if-no-files-found: warn
