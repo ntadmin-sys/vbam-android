@@ -1,27 +1,53 @@
 package com.vbam.player
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.pm.ActivityInfo
+import android.view.WindowManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import java.io.File
+
+/** 从一个 Context 往上找 Activity（LocalContext 可能被包装过）。 */
+fun Context.findActivity(): Activity? {
+    var c: Context = this
+    while (c is ContextWrapper) {
+        if (c is Activity) return c
+        c = c.baseContext
+    }
+    return null
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun GameScreen(
     rom: File,
     repo: RomRepository,
+    store: SettingsStore,
     onExit: () -> Unit,
 ) {
+    val settings = store.value
+
     val session by produceState<Session?>(null, rom) {
         val handle = NativeCore.nativeCreate()
         val info = NativeCore.nativeLoad(
@@ -40,113 +66,242 @@ fun GameScreen(
 
     val s = session
     if (s == null) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
             CircularProgressIndicator()
         }
         return
     }
 
+    val context = LocalContext.current
+    val activity = remember(context) { context.findActivity() }
     val pad = remember(s) { PadState(s.handle) }
-    var showMenu by remember { mutableStateOf(false) }
-    var fastForward by remember { mutableStateOf(false) }
-    var lcd by remember { mutableStateOf(false) }
     val stateDir = remember(rom) { repo.stateDir(rom) }
+
+    var showMenu by remember { mutableStateOf(false) }
+    var showSettings by remember { mutableStateOf(false) }
     var toast by remember { mutableStateOf("") }
+    var fps by remember { mutableIntStateOf(0) }
 
     DisposableEffect(s) {
         NativeCore.nativeStart(s.handle)
+        NativeCore.nativeSetSpeed(s.handle, if (settings.fastForward) 0 else 100)
+        activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         onDispose {
+            pad.releaseAll()
             NativeCore.nativeStop(s.handle)
             NativeCore.nativeDestroy(s.handle)
+            activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+    }
+
+    // 进入游戏自动横屏，退出恢复；游戏库始终竖屏
+    DisposableEffect(settings.autoLandscape) {
+        val previous = activity?.requestedOrientation
+        if (settings.autoLandscape) {
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        }
+        onDispose {
+            activity?.requestedOrientation =
+                previous ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+    }
+
+    LaunchedEffect(settings.fastForward) {
+        NativeCore.nativeSetSpeed(s.handle, if (settings.fastForward) 0 else 100)
+    }
+
+    LaunchedEffect(settings.showFps) {
+        var last = NativeCore.nativeFrameSeq(s.handle)
+        while (isActive) {
+            delay(500)
+            val now = NativeCore.nativeFrameSeq(s.handle)
+            fps = ((now - last) * 2).toInt()
+            last = now
+        }
+    }
+
+    LaunchedEffect(toast) {
+        if (toast.isNotEmpty()) {
+            delay(1600)
+            toast = ""
         }
     }
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         AndroidView(
-            factory = { ctx -> EmulatorView(ctx, s) },
+            factory = { ctx ->
+                EmulatorView(ctx, s).apply {
+                    scaleMode = settings.scaleMode
+                    lcdFilter = settings.lcdFilter
+                }
+            },
+            update = { view ->
+                view.scaleMode = settings.scaleMode
+                view.lcdFilter = settings.lcdFilter
+            },
             modifier = Modifier.fillMaxSize(),
         )
 
-        GamepadOverlay(pad)
+        if (settings.showGamepad) {
+            GamepadOverlay(pad = pad, alpha = settings.padAlpha, scale = settings.padScale)
+        }
 
-        // 顶部：返回、快进、菜单
-        Row(
-            Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        // 顶部工具条：一条半透明胶囊，只有图标，不挡画面
+        Surface(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
+                .padding(top = 6.dp),
+            shape = RoundedCornerShape(28.dp),
+            color = Color(0x73000000),
         ) {
-            FilledTonalIconButton(onClick = {
-                NativeCore.nativeFlushBattery(s.handle)
-                onExit()
-            }) { Icon(Icons.Filled.ArrowBack, "返回") }
+            Row(
+                Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(0.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = {
+                    NativeCore.nativeFlushBattery(s.handle)
+                    onExit()
+                }) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回游戏库", tint = Color.White)
+                }
 
-            Spacer(Modifier.weight(1f))
+                if (settings.showFps) {
+                    Text(
+                        "$fps FPS",
+                        Modifier.padding(horizontal = 6.dp),
+                        color = Color(0xFF7BD88F),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
 
-            FilledTonalIconButton(onClick = {
-                fastForward = !fastForward
-                NativeCore.nativeSetSpeed(s.handle, if (fastForward) 0 else 100)
-            }) { Icon(Icons.Filled.FastForward, "快进") }
+                IconButton(onClick = {
+                    store.update { it.copy(fastForward = !it.fastForward) }
+                }) {
+                    Icon(
+                        Icons.Filled.FastForward,
+                        "快进",
+                        tint = if (settings.fastForward) Color(0xFF7BD88F) else Color.White,
+                    )
+                }
 
-            FilledTonalIconButton(onClick = { showMenu = true }) {
-                Icon(Icons.Filled.Menu, "菜单")
+                IconButton(onClick = { showSettings = true }) {
+                    Icon(Icons.Filled.Settings, "设置", tint = Color.White)
+                }
+
+                IconButton(onClick = { showMenu = true }) {
+                    Icon(Icons.Filled.Menu, "菜单", tint = Color.White)
+                }
             }
         }
 
         if (toast.isNotEmpty()) {
-            Text(
-                toast,
-                Modifier.align(Alignment.Center).background(Color(0xCC000000)).padding(12.dp),
-                color = Color.White,
-            )
+            Surface(
+                Modifier.align(Alignment.Center),
+                shape = RoundedCornerShape(12.dp),
+                color = Color(0xCC000000),
+            ) {
+                Text(
+                    toast,
+                    Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                    color = Color.White,
+                )
+            }
         }
     }
 
     if (showMenu) {
         ModalBottomSheet(onDismissRequest = { showMenu = false }) {
-            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("存档槽（即时存档）", style = MaterialTheme.typography.titleMedium)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for (slot in 0..3) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(start = 20.dp, end = 20.dp, bottom = 28.dp),
+            ) {
+                Text("即时存档", style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(8.dp))
+                for (slot in 0..3) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("槽 $slot", Modifier.weight(1f))
                         OutlinedButton(onClick = {
                             NativeCore.nativeSaveState(s.handle, slot, stateDir.absolutePath)
-                            toast = "已保存到槽 $slot"
-                        }) { Text("存 $slot") }
+                            toast = "已存入槽 $slot"
+                        }) { Text("保存") }
+                        Spacer(Modifier.width(8.dp))
                         OutlinedButton(onClick = {
                             val ok = NativeCore.nativeLoadState(s.handle, slot, stateDir.absolutePath)
                             toast = if (ok) "已读取槽 $slot" else "槽 $slot 是空的"
-                        }) { Text("读 $slot") }
+                        }) { Text("读取") }
                     }
                 }
 
-                HorizontalDivider()
+                HorizontalDivider(Modifier.padding(vertical = 12.dp))
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("LCD 栅格滤镜", Modifier.weight(1f))
-                    Switch(checked = lcd, onCheckedChange = { lcd = it })
+                    Switch(
+                        checked = settings.lcdFilter,
+                        onCheckedChange = { v -> store.update { it.copy(lcdFilter = v) } },
+                    )
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("显示虚拟手柄", Modifier.weight(1f))
+                    Switch(
+                        checked = settings.showGamepad,
+                        onCheckedChange = { v -> store.update { it.copy(showGamepad = v) } },
+                    )
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("快进（不限速）", Modifier.weight(1f))
-                    Switch(checked = fastForward, onCheckedChange = {
-                        fastForward = it
-                        NativeCore.nativeSetSpeed(s.handle, if (it) 0 else 100)
-                    })
+                    Switch(
+                        checked = settings.fastForward,
+                        onCheckedChange = { v -> store.update { it.copy(fastForward = v) } },
+                    )
                 }
 
-                HorizontalDivider()
+                HorizontalDivider(Modifier.padding(vertical = 12.dp))
 
-                OutlinedButton(onClick = {
-                    NativeCore.nativeReset(s.handle)
-                    showMenu = false
-                }) { Text("软复位") }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = {
+                            showMenu = false
+                            showSettings = true
+                        },
+                        modifier = Modifier.weight(1f),
+                    ) { Text("更多设置") }
 
-                Button(onClick = {
-                    NativeCore.nativeFlushBattery(s.handle)
-                    showMenu = false
-                    onExit()
-                }) { Text("退出到游戏列表") }
+                    OutlinedButton(
+                        onClick = {
+                            NativeCore.nativeReset(s.handle)
+                            toast = "已软复位"
+                            showMenu = false
+                        },
+                        modifier = Modifier.weight(1f),
+                    ) { Text("软复位") }
+                }
 
-                Spacer(Modifier.height(24.dp))
+                Spacer(Modifier.height(8.dp))
+
+                Button(
+                    onClick = {
+                        NativeCore.nativeFlushBattery(s.handle)
+                        showMenu = false
+                        onExit()
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("退出到游戏库") }
             }
+        }
+    }
+
+    if (showSettings) {
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            SettingsScreen(store = store, onBack = { showSettings = false })
         }
     }
 }

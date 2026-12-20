@@ -10,20 +10,34 @@ import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
 
 /**
- * 画面输出：EGL + GLES3 纹理直传。没有 SDL、没有 Surface 里的 Java Bitmap 中转，
- * 一帧就是一次 glTexSubImage2D + 一个全屏四边形。
+ * 画面输出：EGL + GLES3 纹理直传。一帧就是一次 glTexSubImage2D + 一个四边形。
+ *
+ * 缩放由顶点着色器的 uScale 完成：
+ *  - FIT：按画面比例塞进 surface，四周留黑边（不变形）
+ *  - INTEGER：像素点对点，整数倍放大
+ *  - STRETCH：铺满（会变形，仅作可选项）
  */
 class EmulatorView(context: Context, private val session: Session) :
     GLSurfaceView(context) {
 
     private val renderer = FrameRenderer(session)
 
-    /** 整数倍缩放（点对点）或拉伸铺满 */
-    var integerScale: Boolean = false
+    var scaleMode: ScaleMode = ScaleMode.FIT
+        set(value) {
+            field = value
+            queueEvent { renderer.scaleMode = value }
+        }
+
+    var lcdFilter: Boolean = false
+        set(value) {
+            field = value
+            queueEvent { renderer.lcdFilter = value }
+        }
 
     init {
         setEGLContextClientVersion(3)
         setEGLConfigChooser(8, 8, 8, 8, 0, 0)
+        preserveEGLContextOnPause = true
         setRenderer(renderer)
         renderMode = RENDERMODE_CONTINUOUSLY
     }
@@ -38,20 +52,23 @@ class EmulatorView(context: Context, private val session: Session) :
         NativeCore.nativeResume(session.handle, 48000)
     }
 
-    fun setLcdFilter(on: Boolean) = queueEvent { renderer.lcdFilter = on }
-
     private inner class FrameRenderer(private val s: Session) : Renderer {
         private var program = 0
         private var texture = 0
         private var vbo = 0
-        private var uAspect = 0
-        private var uFit = 0
+        private var uScale = 0
         private var uLcd = 0
         private var uTex = 0
-        private var pixelBuffer: ByteBuffer =
-            ByteBuffer.allocateDirect(s.width * s.height * 4).order(ByteOrder.nativeOrder())
+
+        private var surfaceW = 1
+        private var surfaceH = 1
         private var drawnSeq = -1L
+
+        var scaleMode: ScaleMode = ScaleMode.FIT
         var lcdFilter = false
+
+        private val pixelBuffer: ByteBuffer =
+            ByteBuffer.allocateDirect(s.width * s.height * 4).order(ByteOrder.nativeOrder())
 
         private val quad = floatArrayOf(
             -1f, -1f, 0f, 1f,
@@ -62,8 +79,7 @@ class EmulatorView(context: Context, private val session: Session) :
 
         override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
             program = buildProgram(VERTEX, FRAGMENT)
-            uAspect = GLES30.glGetUniformLocation(program, "uAspect")
-            uFit = GLES30.glGetUniformLocation(program, "uFit")
+            uScale = GLES30.glGetUniformLocation(program, "uScale")
             uLcd = GLES30.glGetUniformLocation(program, "uLcd")
             uTex = GLES30.glGetUniformLocation(program, "uTex")
 
@@ -92,7 +108,30 @@ class EmulatorView(context: Context, private val session: Session) :
         }
 
         override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
-            GLES30.glViewport(0, 0, width, height)
+            surfaceW = width.coerceAtLeast(1)
+            surfaceH = height.coerceAtLeast(1)
+            GLES30.glViewport(0, 0, surfaceW, surfaceH)
+        }
+
+        private fun computeFit(viewAspect: Float, frameAspect: Float): FloatArray =
+            if (viewAspect > frameAspect) floatArrayOf(frameAspect / viewAspect, 1f)
+            else floatArrayOf(1f, viewAspect / frameAspect)
+
+        /** 计算四边形在两个方向上的缩放，保证不变形。 */
+        private fun computeScale(): FloatArray {
+            val viewAspect = surfaceW.toFloat() / surfaceH
+            val frameAspect = s.aspect
+            return when (scaleMode) {
+                ScaleMode.STRETCH -> floatArrayOf(1f, 1f)
+                ScaleMode.FIT -> computeFit(viewAspect, frameAspect)
+                ScaleMode.INTEGER -> {
+                    val n = maxOf(1, minOf(surfaceW / s.width, surfaceH / s.height))
+                    val w = (s.width * n).toFloat() / surfaceW
+                    val h = (s.height * n).toFloat() / surfaceH
+                    if (w > 1f || h > 1f) computeFit(viewAspect, frameAspect)
+                    else floatArrayOf(w, h)
+                }
+            }
         }
 
         override fun onDrawFrame(gl: GL10?) {
@@ -113,8 +152,8 @@ class EmulatorView(context: Context, private val session: Session) :
             GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
 
             GLES30.glUseProgram(program)
-            GLES30.glUniform1f(uAspect, s.aspect)
-            GLES30.glUniform1f(uFit, if (integerScale) 0f else 1f)
+            val sc = computeScale()
+            GLES30.glUniform2f(uScale, sc[0], sc[1])
             GLES30.glUniform1f(uLcd, if (lcdFilter) 1f else 0f)
             GLES30.glUniform1i(uTex, 0)
 
@@ -150,12 +189,11 @@ class EmulatorView(context: Context, private val session: Session) :
             #version 300 es
             in vec2 aPos;
             in vec2 aUv;
-            uniform float uAspect;   // 画面宽高比
-            uniform float uFit;      // 1 = 按比例留边，0 = 整数倍缩放
+            uniform vec2 uScale;
             out vec2 vUv;
             void main() {
                 vUv = aUv;
-                gl_Position = vec4(aPos, 0.0, 1.0);
+                gl_Position = vec4(aPos * uScale, 0.0, 1.0);
             }
         """.trimIndent()
 
@@ -164,12 +202,11 @@ class EmulatorView(context: Context, private val session: Session) :
             precision mediump float;
             in vec2 vUv;
             uniform sampler2D uTex;
-            uniform float uLcd;      // 1 = 轻微 LCD 栅格感，0 = 纯净
+            uniform float uLcd;
             out vec4 fragColor;
             void main() {
                 vec4 c = texture(uTex, vUv);
                 if (uLcd > 0.5) {
-                    // 只压一点亮度做扫描线，别糊成马赛克
                     float line = mod(gl_FragCoord.y, 2.0) < 1.0 ? 1.0 : 0.92;
                     c.rgb *= line;
                 }

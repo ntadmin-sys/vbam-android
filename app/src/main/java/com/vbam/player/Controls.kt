@@ -1,6 +1,9 @@
 package com.vbam.player
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -10,14 +13,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.waitForUpOrCancellation
 
 /** 按键状态只在这里改，按下/抬起立刻同步进 C++，不经过 Compose 重组。 */
 class PadState(private val handle: Long) {
@@ -50,57 +51,92 @@ private fun PadKey(
     label: String,
     bit: Int,
     pad: PadState,
-    size: Int = 56,
-    shape: androidx.compose.ui.graphics.Shape = CircleShape,
+    alpha: Float,
+    diameter: Int,
+    shape: Shape = CircleShape,
     modifier: Modifier = Modifier,
 ) {
     Box(
         modifier
-            .size(size.dp)
-            .alpha(0.34f)
+            .size(diameter.dp)
+            .alpha(alpha)
             .background(Color.White, shape)
             .holdable(bit, pad),
         contentAlignment = Alignment.Center,
     ) {
-        Text(label, color = Color.Black, fontSize = (size / 3).sp, fontWeight = FontWeight.Bold)
+        Text(
+            label,
+            color = Color(0xFF101014),
+            fontSize = (diameter / 3.2f).sp,
+            fontWeight = FontWeight.Bold,
+        )
     }
 }
 
-/** 半透明虚拟手柄：左十字 + 右 AB + 侧边 LR + 中间 Start/Select。 */
+/**
+ * 半透明虚拟手柄，分成互不重叠的五个区：
+ * 左下十字、右下 AB、底部中间 SELECT/START、左右上角 L/R（下移避开顶部工具条）。
+ */
 @Composable
-fun GamepadOverlay(pad: PadState, modifier: Modifier = Modifier) {
-    BoxWithConstraints(modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp)) {
+fun GamepadOverlay(
+    pad: PadState,
+    alpha: Float,
+    scale: Float,
+    modifier: Modifier = Modifier,
+) {
+    fun dp(base: Int) = (base * scale).toInt().coerceAtLeast(28)
+
+    BoxWithConstraints(
+        modifier
+            .fillMaxSize()
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .padding(horizontal = 14.dp, vertical = 10.dp)
+    ) {
         // 十字键
-        Column(Modifier.align(Alignment.BottomStart), horizontalAlignment = Alignment.CenterHorizontally) {
-            PadKey("↑", GameKeys.UP, pad, 52)
+        Column(
+            Modifier.align(Alignment.BottomStart),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            PadKey("↑", GameKeys.UP, pad, alpha, dp(52))
             Row {
-                PadKey("←", GameKeys.LEFT, pad, 52)
-                Spacer(Modifier.width(52.dp))
-                PadKey("→", GameKeys.RIGHT, pad, 52)
+                PadKey("←", GameKeys.LEFT, pad, alpha, dp(52))
+                Spacer(Modifier.width(dp(52).dp))
+                PadKey("→", GameKeys.RIGHT, pad, alpha, dp(52))
             }
-            PadKey("↓", GameKeys.DOWN, pad, 52)
+            PadKey("↓", GameKeys.DOWN, pad, alpha, dp(52))
         }
 
         // A / B
-        Row(Modifier.align(Alignment.BottomEnd), verticalAlignment = Alignment.CenterVertically) {
-            PadKey("B", GameKeys.B, pad, 62)
-            Spacer(Modifier.width(20.dp))
-            PadKey("A", GameKeys.A, pad, 62)
-        }
-
-        // L / R
-        Row(Modifier.align(Alignment.TopStart).fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            PadKey("L", GameKeys.L, pad, 48, RoundedCornerShape(14.dp))
-            PadKey("R", GameKeys.R, pad, 48, RoundedCornerShape(14.dp))
-        }
-
-        // Start / Select
         Row(
-            Modifier.align(Alignment.BottomCenter).padding(bottom = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            Modifier.align(Alignment.BottomEnd),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            PadKey("SELECT", GameKeys.SELECT, pad, 44, RoundedCornerShape(22.dp))
-            PadKey("START", GameKeys.START, pad, 44, RoundedCornerShape(22.dp))
+            PadKey("B", GameKeys.B, pad, alpha, dp(62))
+            Spacer(Modifier.width(dp(18).dp))
+            PadKey("A", GameKeys.A, pad, alpha, dp(62))
+        }
+
+        // SELECT / START：底部正中，稍微上移避免和手势条重叠
+        Row(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = dp(8).dp),
+            horizontalArrangement = Arrangement.spacedBy(dp(10).dp),
+        ) {
+            PadKey("SELECT", GameKeys.SELECT, pad, alpha, dp(46), RoundedCornerShape(23.dp))
+            PadKey("START", GameKeys.START, pad, alpha, dp(46), RoundedCornerShape(23.dp))
+        }
+
+        // L / R：贴左右边缘，整行下移给顶部工具条让位
+        Row(
+            Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .padding(top = dp(44).dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            PadKey("L", GameKeys.L, pad, alpha, dp(46), RoundedCornerShape(16.dp))
+            PadKey("R", GameKeys.R, pad, alpha, dp(46), RoundedCornerShape(16.dp))
         }
     }
 }
