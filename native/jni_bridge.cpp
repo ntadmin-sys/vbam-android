@@ -206,6 +206,13 @@ Java_com_vbam_player_NativeCore_nativeCheatsCount(JNIEnv*, jobject, jlong handle
     return e ? e->cheatCount() : 0;
 }
 
+JNIEXPORT jstring JNICALL
+Java_com_vbam_player_NativeCore_nativeSaveDiag(JNIEnv* env, jobject, jlong handle)
+{
+    auto* e = engineFrom(handle);
+    return env->NewStringUTF(e ? e->saveDiag().c_str() : "no engine");
+}
+
 JNIEXPORT void JNICALL
 Java_com_vbam_player_NativeCore_nativeSetSpeed(JNIEnv*, jobject, jlong handle, jint percent)
 {

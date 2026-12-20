@@ -42,6 +42,9 @@ public:
     bool addCheat(int kind, const std::string& code, const std::string& desc);
     void clearCheats();
     int cheatCount();
+
+    // 存档诊断：把核心真实状态拼成一行人能看懂的文本
+    std::string saveDiag();
     // 100 = 原速，0 = 不限速（快进）
     void setSpeedPercent(int percent) { speed_.store(percent < 0 ? 100 : percent); }
 

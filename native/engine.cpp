@@ -272,6 +272,35 @@ int Engine::cheatCount()
     return isGb_ ? 0 : CurrentGBA().cheatsNumber;
 }
 
+std::string Engine::saveDiag()
+{
+    if (!emu_) return "no rom";
+    if (isGb_) return "GB 不支持存档诊断";
+    GBA& gba = CurrentGBA();
+    long batteryBytes = -1;
+    if (!batteryPath_.empty()) {
+        if (FILE* f = std::fopen(batteryPath_.c_str(), "rb")) {
+            std::fseek(f, 0, SEEK_END);
+            batteryBytes = std::ftell(f);
+            std::fclose(f);
+        }
+    }
+    char buf[384];
+    std::snprintf(buf, sizeof(buf),
+                  "配置 type=%d flash=%d\n"
+                  "运行 saveType=%d flashSize=%d\n"
+                  "使能 sram=%d flash=%d eeprom=%d\n"
+                  "flashState=%d bank=%d\n"
+                  "电池文件=%ld 字节\nsaveUpdate=%d",
+                  coreOptions.saveType, flashSizeOverride_,
+                  gba.saveType, gba.g_flashSize,
+                  gba.cpuSramEnabled ? 1 : 0, gba.cpuFlashEnabled ? 1 : 0,
+                  gba.cpuEEPROMEnabled ? 1 : 0,
+                  gba.flashState, gba.flashBank,
+                  batteryBytes, gba.systemSaveUpdateCounter);
+    return std::string(buf);
+}
+
 void Engine::loadBattery()
 {
     if (!emu_ || batteryPath_.empty()) return;

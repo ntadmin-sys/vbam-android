@@ -96,6 +96,7 @@ fun GameScreen(
     var fps by remember { mutableIntStateOf(0) }
     var audioRaw by remember { mutableStateOf("") }
     var showCheats by remember { mutableStateOf(false) }
+    var saveDiag by remember { mutableStateOf<String?>(null) }
     val focus = remember { FocusRequester() }
 
     // 前后台：只暂停/恢复，不销毁；销毁发生在退出或 ViewModel 清理时
@@ -295,6 +296,21 @@ fun GameScreen(
             CheatsDialog(store = cheats, onDismiss = { showCheats = false })
         }
 
+        saveDiag?.let { text ->
+            AlertDialog(
+                onDismissRequest = { saveDiag = null },
+                confirmButton = { TextButton(onClick = { saveDiag = null }) { Text("知道了") } },
+                title = { Text("存档诊断") },
+                text = {
+                    Text(
+                        text,
+                        fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                },
+            )
+        }
+
         if (toast.isNotEmpty()) {
             Surface(
                 Modifier.align(Alignment.Center),
@@ -376,6 +392,12 @@ fun GameScreen(
                     OutlinedButton(onClick = { showCheats = true }) {
                         Text("${cheats.cheats.count { it.enabled }}/${cheats.cheats.size}")
                     }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("存档诊断", Modifier.weight(1f))
+                    OutlinedButton(onClick = {
+                        saveDiag = NativeCore.nativeSaveDiag(s.handle)
+                    }) { Text("查看") }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("截图", Modifier.weight(1f))
