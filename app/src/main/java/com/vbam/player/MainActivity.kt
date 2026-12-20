@@ -9,6 +9,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.graphics.Color
 import java.io.File
 
@@ -24,13 +25,15 @@ class MainActivity : ComponentActivity() {
             MaterialTheme(colorScheme = darkColorScheme(primary = Color(0xFF7BD88F))) {
                 Surface {
                     val store = remember { SettingsStore(this@MainActivity) }
-                    var rom by remember { mutableStateOf<File?>(null) }
-                    var showSettings by remember { mutableStateOf(false) }
+                    // 用 rememberSaveable 存路径：旋转屏幕重建 Activity 时仍停在同一款游戏，
+                    // 模拟器本体由 GameViewModel 保活，不会被销毁
+                    var romPath by rememberSaveable { mutableStateOf<String?>(null) }
+                    var showSettings by rememberSaveable { mutableStateOf(false) }
                     var treeUri by remember {
                         mutableStateOf(prefs.getString("tree", null)?.let(Uri::parse))
                     }
 
-                    val current = rom
+                    val current = romPath?.let { File(it) }
                     when {
                         showSettings -> SettingsScreen(
                             store = store,
@@ -49,14 +52,13 @@ class MainActivity : ComponentActivity() {
                                 treeUri = uri
                             },
                             onOpenSettings = { showSettings = true },
-                            onOpen = { rom = it },
+                            onOpen = { romPath = it.absolutePath },
                         )
 
                         else -> GameScreen(
                             rom = current,
-                            repo = repo,
                             store = store,
-                            onExit = { rom = null },
+                            onExit = { romPath = null },
                         )
                     }
                 }

@@ -89,6 +89,17 @@ vbam-android/
 
 ## 5. 界面设计（原生部分）
 
+### 0.3 修复记录
+
+真机截图显示：画面只占右上角一小块，而 Compose 手柄铺满全屏——两套坐标系对不上。
+根因是 `GLSurfaceView` 的独立 Surface 在 Compose 里尺寸/位置没对齐窗口。
+
+- 渲染层改为**普通 View + Bitmap 直绘**（`Canvas.drawBitmap`，关闭双线性），彻底没有独立 Surface，坐标即 Compose 坐标
+- 缩放按目标矩形算，`FIT` 等比、`INTEGER` 整数倍、`STRETCH` 铺满，三者都在 View 内居中
+- 去掉清单里的 `configChanges`：旋转时 Activity 正常重建，界面尺寸重新测量
+- 模拟器句柄移到 `GameViewModel`：旋转/重建不丢游戏进度；前后台只 `pause/resume`，退出才销毁
+- `rememberSaveable` 记住当前打开的 ROM，重建后仍停在同一款游戏
+
 ### 0.2 修复记录
 
 初版装到真机上暴露了四个问题，都已修：

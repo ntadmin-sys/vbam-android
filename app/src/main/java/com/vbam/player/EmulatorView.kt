@@ -1,217 +1,152 @@
 package com.vbam.player
 
 import android.content.Context
-import android.opengl.GLES30
-import android.opengl.GLSurfaceView
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Rect
+import android.graphics.RectF
+import android.view.View
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import java.nio.FloatBuffer
-import javax.microedition.khronos.egl.EGLConfig
-import javax.microedition.khronos.opengles.GL10
 
 /**
- * 画面输出：EGL + GLES3 纹理直传。一帧就是一次 glTexSubImage2D + 一个四边形。
+ * 画面输出：普通 View + Bitmap 直绘。
  *
- * 缩放由顶点着色器的 uScale 完成：
- *  - FIT：按画面比例塞进 surface，四周留黑边（不变形）
- *  - INTEGER：像素点对点，整数倍放大
- *  - STRETCH：铺满（会变形，仅作可选项）
+ * 刻意不用 SurfaceView / GLSurfaceView：那套东西有独立的 Surface，
+ * 在 Compose 里尺寸/位置容易和窗口对不上，出现过画面缩在右上角一格的问题。
+ * 240×160 的画面用 Canvas 缩放绘制完全不吃力（像素量不到 4 万），
+ * 换成普通 View 以后坐标就是 Compose 的坐标，不可能错位。
+ *
+ * 每帧流程：nativeCopyFrame 拷进直接缓冲 -> copyPixelsFromBuffer 写进 Bitmap
+ * -> drawBitmap 放大到目标矩形（关闭双线性，保持点阵锐利）。
  */
-class EmulatorView(context: Context, private val session: Session) :
-    GLSurfaceView(context) {
+class EmulatorView(context: Context, private val session: Session) : View(context) {
 
-    private val renderer = FrameRenderer(session)
-
+    /** 缩放方式，由设置页控制。 */
     var scaleMode: ScaleMode = ScaleMode.FIT
         set(value) {
             field = value
-            queueEvent { renderer.scaleMode = value }
+            invalidate()
         }
 
+    /** 是否叠加 LCD 栅格（隔行压暗）。 */
     var lcdFilter: Boolean = false
         set(value) {
             field = value
-            queueEvent { renderer.lcdFilter = value }
+            invalidate()
         }
+
+    private val bitmap: Bitmap =
+        Bitmap.createBitmap(session.width, session.height, Bitmap.Config.ARGB_8888)
+
+    private val pixelBuffer: ByteBuffer =
+        ByteBuffer.allocateDirect(session.width * session.height * 4)
+            .order(ByteOrder.nativeOrder())
+
+    private val bitmapPaint = Paint().apply {
+        isAntiAlias = false
+        isFilterBitmap = false
+        isDither = false
+    }
+
+    private val clearPaint = Paint().apply { color = Color.BLACK }
+
+    private val scanlinePaint = Paint().apply {
+        color = Color.argb(46, 0, 0, 0)
+        style = Paint.Style.FILL
+    }
+
+    private val dst = RectF()
+    private var drawnSeq = -1L
+    private var attached = false
 
     init {
-        setEGLContextClientVersion(3)
-        setEGLConfigChooser(8, 8, 8, 8, 0, 0)
-        preserveEGLContextOnPause = true
-        setRenderer(renderer)
-        renderMode = RENDERMODE_CONTINUOUSLY
+        setBackgroundColor(Color.BLACK)
+        isFocusable = true
+        keepScreenOn = true
     }
 
-    override fun onPause() {
-        super.onPause()
-        NativeCore.nativePause(session.handle)
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        attached = true
     }
 
-    override fun onResume() {
-        super.onResume()
-        NativeCore.nativeResume(session.handle, 48000)
+    override fun onDetachedFromWindow() {
+        attached = false
+        super.onDetachedFromWindow()
     }
 
-    private inner class FrameRenderer(private val s: Session) : Renderer {
-        private var program = 0
-        private var texture = 0
-        private var vbo = 0
-        private var uScale = 0
-        private var uLcd = 0
-        private var uTex = 0
+    private fun pullFrame() {
+        val seq = NativeCore.nativeFrameSeq(session.handle)
+        if (seq == drawnSeq) return
+        drawnSeq = seq
+        if (!NativeCore.nativeCopyFrame(session.handle, pixelBuffer, session.width * 4)) return
+        pixelBuffer.position(0)
+        runCatching { bitmap.copyPixelsFromBuffer(pixelBuffer) }
+    }
 
-        private var surfaceW = 1
-        private var surfaceH = 1
-        private var drawnSeq = -1L
+    /** 按缩放模式算出画面落在屏幕上的矩形，永远保持原比例（STRETCH 除外）。 */
+    private fun computeDest(): RectF {
+        val vw = width.toFloat()
+        val vh = height.toFloat()
+        if (vw <= 0f || vh <= 0f) return RectF(0f, 0f, 0f, 0f)
 
-        var scaleMode: ScaleMode = ScaleMode.FIT
-        var lcdFilter = false
+        val fw = session.width.toFloat()
+        val fh = session.height.toFloat()
 
-        private val pixelBuffer: ByteBuffer =
-            ByteBuffer.allocateDirect(s.width * s.height * 4).order(ByteOrder.nativeOrder())
+        val w: Float
+        val h: Float
+        when (scaleMode) {
+            ScaleMode.STRETCH -> {
+                w = vw
+                h = vh
+            }
 
-        private val quad = floatArrayOf(
-            -1f, -1f, 0f, 1f,
-            1f, -1f, 1f, 1f,
-            -1f, 1f, 0f, 0f,
-            1f, 1f, 1f, 0f,
-        )
+            ScaleMode.FIT -> {
+                val k = minOf(vw / fw, vh / fh)
+                w = fw * k
+                h = fh * k
+            }
 
-        override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
-            program = buildProgram(VERTEX, FRAGMENT)
-            uScale = GLES30.glGetUniformLocation(program, "uScale")
-            uLcd = GLES30.glGetUniformLocation(program, "uLcd")
-            uTex = GLES30.glGetUniformLocation(program, "uTex")
-
-            val tex = IntArray(1)
-            GLES30.glGenTextures(1, tex, 0)
-            texture = tex[0]
-            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texture)
-            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_NEAREST)
-            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_NEAREST)
-            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
-            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
-            GLES30.glTexImage2D(
-                GLES30.GL_TEXTURE_2D, 0, GLES30.GL_RGBA,
-                s.width, s.height, 0,
-                GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, null
-            )
-
-            val buf = IntArray(1)
-            GLES30.glGenBuffers(1, buf, 0)
-            vbo = buf[0]
-            GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, vbo)
-            GLES30.glBufferData(
-                GLES30.GL_ARRAY_BUFFER, quad.size * 4,
-                FloatBuffer.wrap(quad), GLES30.GL_STATIC_DRAW
-            )
-        }
-
-        override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
-            surfaceW = width.coerceAtLeast(1)
-            surfaceH = height.coerceAtLeast(1)
-            GLES30.glViewport(0, 0, surfaceW, surfaceH)
-        }
-
-        private fun computeFit(viewAspect: Float, frameAspect: Float): FloatArray =
-            if (viewAspect > frameAspect) floatArrayOf(frameAspect / viewAspect, 1f)
-            else floatArrayOf(1f, viewAspect / frameAspect)
-
-        /** 计算四边形在两个方向上的缩放，保证不变形。 */
-        private fun computeScale(): FloatArray {
-            val viewAspect = surfaceW.toFloat() / surfaceH
-            val frameAspect = s.aspect
-            return when (scaleMode) {
-                ScaleMode.STRETCH -> floatArrayOf(1f, 1f)
-                ScaleMode.FIT -> computeFit(viewAspect, frameAspect)
-                ScaleMode.INTEGER -> {
-                    val n = maxOf(1, minOf(surfaceW / s.width, surfaceH / s.height))
-                    val w = (s.width * n).toFloat() / surfaceW
-                    val h = (s.height * n).toFloat() / surfaceH
-                    if (w > 1f || h > 1f) computeFit(viewAspect, frameAspect)
-                    else floatArrayOf(w, h)
-                }
+            ScaleMode.INTEGER -> {
+                val n = maxOf(1, minOf((vw / fw).toInt(), (vh / fh).toInt()))
+                w = fw * n
+                h = fh * n
             }
         }
 
-        override fun onDrawFrame(gl: GL10?) {
-            val seq = NativeCore.nativeFrameSeq(s.handle)
-            if (seq != drawnSeq) {
-                drawnSeq = seq
-                NativeCore.nativeCopyFrame(s.handle, pixelBuffer, s.width * 4)
-                GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
-                GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texture)
-                pixelBuffer.position(0)
-                GLES30.glTexSubImage2D(
-                    GLES30.GL_TEXTURE_2D, 0, 0, 0, s.width, s.height,
-                    GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, pixelBuffer
-                )
+        val left = (vw - w) / 2f
+        val top = (vh - h) / 2f
+        return RectF(left, top, left + w, top + h)
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        pullFrame()
+
+        canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), clearPaint)
+
+        dst.set(computeDest())
+        if (dst.width() <= 0f || dst.height() <= 0f) return
+
+        canvas.drawBitmap(bitmap, null, dst, bitmapPaint)
+
+        if (lcdFilter) {
+            val step = (dst.height() / session.height).coerceAtLeast(2f)
+            var y = dst.top + step * 0.5f
+            while (y < dst.bottom) {
+                canvas.drawRect(dst.left, y, dst.right, y + step * 0.4f, scanlinePaint)
+                y += step
             }
-
-            GLES30.glClearColor(0f, 0f, 0f, 1f)
-            GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
-
-            GLES30.glUseProgram(program)
-            val sc = computeScale()
-            GLES30.glUniform2f(uScale, sc[0], sc[1])
-            GLES30.glUniform1f(uLcd, if (lcdFilter) 1f else 0f)
-            GLES30.glUniform1i(uTex, 0)
-
-            GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, vbo)
-            GLES30.glEnableVertexAttribArray(0)
-            GLES30.glVertexAttribPointer(0, 2, GLES30.GL_FLOAT, false, 16, 0)
-            GLES30.glEnableVertexAttribArray(1)
-            GLES30.glVertexAttribPointer(1, 2, GLES30.GL_FLOAT, false, 16, 8)
-            GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4)
         }
 
-        private fun buildProgram(vs: String, fs: String): Int {
-            val v = compile(GLES30.GL_VERTEX_SHADER, vs)
-            val f = compile(GLES30.GL_FRAGMENT_SHADER, fs)
-            val p = GLES30.glCreateProgram()
-            GLES30.glAttachShader(p, v)
-            GLES30.glAttachShader(p, f)
-            GLES30.glLinkProgram(p)
-            return p
-        }
+        if (attached) postInvalidateOnAnimation()
+    }
 
-        private fun compile(type: Int, src: String): Int {
-            val sh = GLES30.glCreateShader(type)
-            GLES30.glShaderSource(sh, src)
-            GLES30.glCompileShader(sh)
-            val ok = IntArray(1)
-            GLES30.glGetShaderiv(sh, GLES30.GL_COMPILE_STATUS, ok, 0)
-            if (ok[0] == 0) error("shader: " + GLES30.glGetShaderInfoLog(sh))
-            return sh
-        }
-
-        private val VERTEX = """
-            #version 300 es
-            in vec2 aPos;
-            in vec2 aUv;
-            uniform vec2 uScale;
-            out vec2 vUv;
-            void main() {
-                vUv = aUv;
-                gl_Position = vec4(aPos * uScale, 0.0, 1.0);
-            }
-        """.trimIndent()
-
-        private val FRAGMENT = """
-            #version 300 es
-            precision mediump float;
-            in vec2 vUv;
-            uniform sampler2D uTex;
-            uniform float uLcd;
-            out vec4 fragColor;
-            void main() {
-                vec4 c = texture(uTex, vUv);
-                if (uLcd > 0.5) {
-                    float line = mod(gl_FragCoord.y, 2.0) < 1.0 ? 1.0 : 0.92;
-                    c.rgb *= line;
-                }
-                fragColor = vec4(c.rgb, 1.0);
-            }
-        """.trimIndent()
+    /** 供无障碍/自动化读取当前画面矩形（调试用）。 */
+    fun currentDestRect(): Rect {
+        val r = computeDest()
+        return Rect(r.left.toInt(), r.top.toInt(), r.right.toInt(), r.bottom.toInt())
     }
 }

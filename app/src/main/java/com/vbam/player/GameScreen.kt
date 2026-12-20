@@ -4,7 +4,6 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.pm.ActivityInfo
-import android.view.WindowManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -24,8 +23,14 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withContext
 import java.io.File
 
 /** 从一个 Context 往上找 Activity（LocalContext 可能被包装过）。 */
@@ -42,26 +47,17 @@ fun Context.findActivity(): Activity? {
 @Composable
 fun GameScreen(
     rom: File,
-    repo: RomRepository,
     store: SettingsStore,
     onExit: () -> Unit,
 ) {
     val settings = store.value
+    val vm: GameViewModel = viewModel()
+    val context = LocalContext.current
+    val activity = remember(context) { context.findActivity() }
 
-    val session by produceState<Session?>(null, rom) {
-        val handle = NativeCore.nativeCreate()
-        val info = NativeCore.nativeLoad(
-            handle,
-            rom.absolutePath,
-            repo.batteryFile(rom).absolutePath,
-            File(rom.parentFile, "gba_bios.bin").takeIf { it.exists() }?.absolutePath ?: "",
-        )
-        value = if (info == null) {
-            NativeCore.nativeDestroy(handle)
-            null
-        } else {
-            Session(handle, info[0], info[1], info[2] == 1)
-        }
+    // 打开 ROM：ViewModel 里只做一次，旋转屏幕不会重开
+    val session by produceState<Session?>(vm.session, rom) {
+        value = vm.session ?: withContext(Dispatchers.IO) { vm.open(rom) }
     }
 
     val s = session
@@ -72,25 +68,31 @@ fun GameScreen(
         return
     }
 
-    val context = LocalContext.current
-    val activity = remember(context) { context.findActivity() }
     val pad = remember(s) { PadState(s.handle) }
-    val stateDir = remember(rom) { repo.stateDir(rom) }
+    val stateDir = remember(rom) { vm.stateDir(rom) }
 
     var showMenu by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
     var toast by remember { mutableStateOf("") }
     var fps by remember { mutableIntStateOf(0) }
 
-    DisposableEffect(s) {
-        NativeCore.nativeStart(s.handle)
-        NativeCore.nativeSetSpeed(s.handle, if (settings.fastForward) 0 else 100)
-        activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    // 前后台：只暂停/恢复，不销毁；销毁发生在退出或 ViewModel 清理时
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, s) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_PAUSE -> vm.pause()
+                Lifecycle.Event.ON_RESUME -> vm.resume()
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+            vm.resume()
+        }
         onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
             pad.releaseAll()
-            NativeCore.nativeStop(s.handle)
-            NativeCore.nativeDestroy(s.handle)
-            activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
     }
 
@@ -146,7 +148,7 @@ fun GameScreen(
             GamepadOverlay(pad = pad, alpha = settings.padAlpha, scale = settings.padScale)
         }
 
-        // 顶部工具条：一条半透明胶囊，只有图标，不挡画面
+        // 顶部工具条：一条半透明胶囊，只有图标
         Surface(
             modifier = Modifier
                 .align(Alignment.TopCenter)
@@ -157,11 +159,10 @@ fun GameScreen(
         ) {
             Row(
                 Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
-                horizontalArrangement = Arrangement.spacedBy(0.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 IconButton(onClick = {
-                    NativeCore.nativeFlushBattery(s.handle)
+                    vm.close()
                     onExit()
                 }) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回游戏库", tint = Color.White)
@@ -289,7 +290,7 @@ fun GameScreen(
 
                 Button(
                     onClick = {
-                        NativeCore.nativeFlushBattery(s.handle)
+                        vm.close()
                         showMenu = false
                         onExit()
                     },
