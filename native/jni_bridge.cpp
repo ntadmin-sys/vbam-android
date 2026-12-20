@@ -221,6 +221,12 @@ Java_com_vbam_player_NativeCore_nativeDiagLine(JNIEnv* env, jobject, jlong handl
 }
 
 JNIEXPORT void JNICALL
+Java_com_vbam_player_NativeCore_nativeFormatBattery(JNIEnv*, jobject, jlong handle)
+{
+    if (auto* e = engineFrom(handle)) e->formatBattery();
+}
+
+JNIEXPORT void JNICALL
 Java_com_vbam_player_NativeCore_nativeSetSpeed(JNIEnv*, jobject, jlong handle, jint percent)
 {
     if (auto* e = engineFrom(handle)) e->setSpeedPercent(percent);

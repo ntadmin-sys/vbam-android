@@ -333,11 +333,12 @@ fun GameScreen(
                     TextButton(onClick = {
                         confirmWipe = false
                         runCatching { vm.batteryFile(rom).delete() }
+                        NativeCore.nativeFormatBattery(s.handle)
                     }) { Text("删除") }
                 },
                 dismissButton = { TextButton(onClick = { confirmWipe = false }) { Text("取消") } },
-                title = { Text("清空电池存档") },
-                text = { Text("删除这个游戏的 .sav 记录。删除后请退出本游戏再重新进入，让存档芯片按 128KB FLASH 重新初始化。") },
+                title = { Text("格式化存档芯片") },
+                text = { Text("删除 .sav 并把存档芯片恢复成擦除态 0xFF（等价于插上一张全新卡带），然后需要退出游戏重新进入。") },
             )
         }
 
@@ -445,7 +446,7 @@ fun GameScreen(
                     }) { Text("查看") }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("清空电池存档", Modifier.weight(1f))
+                    Text("格式化存档芯片", Modifier.weight(1f))
                     OutlinedButton(onClick = { confirmWipe = true }) { Text("清空") }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {

@@ -320,10 +320,26 @@ std::string Engine::diagLine()
     } else {
         GBA& gba = CurrentGBA();
         const AudioStats& st = audioStats();
+        // nz = 128KB flash 缓冲区里「非 0xFF」的字节数。全新卡带是擦除态，应当为 0；
+        // 只要游戏真的写过，这个数就会涨——它比 flashState 更能证明写入动作有没有发生。
+        int nz = 0;
+        const uint8_t* p = gba.flashSaveMemory;
+        for (int i = 0, n = gba.g_flashSize; i < n; ++i)
+            if (p[i] != 0xFF) ++nz;
+        long savBytes = -1;
+        if (!batteryPath_.empty()) {
+            if (FILE* f = std::fopen(batteryPath_.c_str(), "rb")) {
+                std::fseek(f, 0, SEEK_END);
+                savBytes = std::ftell(f);
+                std::fclose(f);
+            }
+        }
         std::snprintf(buf, sizeof(buf),
-                      "type=%d fl=%d st=%d pc=%08X fr=%lld au=%llu",
-                      gba.saveType, gba.g_flashSize, gba.flashState,
-                      gba.reg[15].I, static_cast<long long>(frames_),
+                      "t=%d fl=%d rs=%d st=%d nz=%d up=%d\n"
+                      "sav=%ld pc=%08X fr=%lld au=%llu",
+                      gba.saveType, gba.g_flashSize, gba.flashReadState,
+                      gba.flashState, nz, gba.systemSaveUpdateCounter,
+                      savBytes, gba.reg[15].I, static_cast<long long>(frames_),
                       static_cast<unsigned long long>(st.calls));
     }
     return std::string(buf);
@@ -332,7 +348,44 @@ std::string Engine::diagLine()
 void Engine::loadBattery()
 {
     if (!emu_ || batteryPath_.empty()) return;
-    if (emu_->emuReadBattery(batteryPath_.c_str())) batteryCounter_ = 0;
+    if (isGb_) {
+        if (emu_->emuReadBattery(batteryPath_.c_str())) batteryCounter_ = 0;
+        return;
+    }
+    GBA& gba = CurrentGBA();
+    if (coreOptions.saveType != GBA_SAVE_FLASH) {
+        if (emu_->emuReadBattery(batteryPath_.c_str())) batteryCounter_ = 0;
+        return;
+    }
+    FILE* f = std::fopen(batteryPath_.c_str(), "rb");
+    if (!f) return;
+    std::fseek(f, 0, SEEK_END);
+    const long size = std::ftell(f);
+    std::rewind(f);
+    if (size == gba.g_flashSize) {
+        if (std::fread(gba.flashSaveMemory, 1, static_cast<size_t>(size), f) ==
+            static_cast<size_t>(size))
+            batteryCounter_ = 0;
+    } else {
+        // 尺寸不对（旧版本按 64KB 写出来的、或被截断的）——当损坏处理，
+        // 改名留档，flash 保持擦除态 0xFF，等价于一台全新卡带。
+        std::fclose(f);
+        const std::string bak = batteryPath_ + ".bak";
+        std::remove(bak.c_str());
+        std::rename(batteryPath_.c_str(), bak.c_str());
+        host_.Log("save: 旧存档尺寸不符，已改名为 .sav.bak，按全新卡带启动");
+        return;
+    }
+    std::fclose(f);
+}
+
+void Engine::formatBattery()
+{
+    if (!emu_ || isGb_) return;
+    GBA& gba = CurrentGBA();
+    std::memset(gba.flashSaveMemory, 0xFF, sizeof(gba.flashSaveMemory));
+    gba.flashReset();
+    gba.systemSaveUpdateCounter = 0;
 }
 
 void Engine::flushBattery()

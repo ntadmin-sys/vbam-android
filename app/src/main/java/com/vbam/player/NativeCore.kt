@@ -39,6 +39,7 @@ object NativeCore {
     external fun nativeCheatsCount(handle: Long): Int
     external fun nativeSaveDiag(handle: Long): String
     external fun nativeDiagLine(handle: Long): String
+    external fun nativeFormatBattery(handle: Long)
 }
 
 /** 与核心内部位序一致的按键掩码（VBA 传统掩码）。 */

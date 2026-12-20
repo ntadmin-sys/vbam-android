@@ -62,6 +62,8 @@ public:
 
     // 电池存档立即落盘（退出、切后台时用）
     void flushBattery();
+    // 把 flash 芯片恢复成擦除态（等价于插上一张全新卡带）
+    void formatBattery();
 
 private:
     void run();
