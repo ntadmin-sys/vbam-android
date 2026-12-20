@@ -205,6 +205,13 @@ Java_com_vbam_player_NativeCore_nativeStopAudio(JNIEnv*, jobject)
 }
 
 // "ok:<rate>:<queuedBytes>:<streamState>" 或 "err:<openResult>:<lastError>"
+// 丢弃积压的音频（抖动缓冲收敛用）
+JNIEXPORT void JNICALL
+Java_com_vbam_player_NativeCore_nativeDropAudio(JNIEnv*, jobject, jint bytes)
+{
+    vbam::audioRing().skip(bytes);
+}
+
 // 取走「上次清零以来核心写进来的最大采样绝对值」：0 说明核心压根没出声
 JNIEXPORT jint JNICALL
 Java_com_vbam_player_NativeCore_nativeTakePeak(JNIEnv*, jobject)

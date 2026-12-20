@@ -42,6 +42,16 @@ public:
         return avail;
     }
 
+    // 丢掉队头 bytes 字节（对齐到 4 字节 = 一帧立体声），用于把积压压回目标延迟
+    void skip(int bytes) {
+        if (bytes <= 0) return;
+        bytes &= ~3;
+        const uint32_t r = readPos_.load(std::memory_order_relaxed);
+        const uint32_t w = writePos_.load(std::memory_order_acquire);
+        const int avail = static_cast<int>(w - r);
+        readPos_.store(r + (bytes < avail ? bytes : avail), std::memory_order_release);
+    }
+
     void clear() {
         readPos_.store(0, std::memory_order_release);
         writePos_.store(0, std::memory_order_release);

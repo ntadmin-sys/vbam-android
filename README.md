@@ -223,3 +223,13 @@ cmake --build native/build -j
 
 SELECT / START 从「夹在十字键和 AB 中间竖着堆」改成「上移一层、横着并排」，用宽胶囊键（`PadKeyWide`，宽高分开控制，按 `padScale` 缩放）。竖屏面板从上到下变成：L/R 一行 → SELECT+START 横排 → 十字键 / A B 一行，各层不会互相挤。
 
+## 0.8：音频延迟收敛
+
+真机截图里角标是 `A 942ms ♪11189` —— `♪11189` 说明核心在正常出样本，问题在输出端：AudioTrack 内部缓冲用了 `minBuf*2`，环形缓冲又完全不设上限，两条缓冲各堆各的，谁都不收敛。改法：
+
+- **有界抖动缓冲**：泵线程每轮先看队列，超过 120ms 就把多余的旧样本直接丢掉（`AudioRing::skip`，按 4 字节立体声帧对齐），把延迟钉在 ~60ms。
+- **缩短管道**：AudioTrack 缓冲从 `minBuf*2` 改成 `minBuf`（上限 200ms），建好后再 `setBufferSizeInFrames(chunk*3)` 压到约 60ms；每次只搬 20ms，不再一口气塞 120ms；启用 `PERFORMANCE_MODE_LOW_LATENCY`。
+- 起播时先 `trimQueue()`，不会一上来就带着几百毫秒旧音频。
+
+角标里的 `A <n>ms` 就是当下的积压量，正常应该稳定在 60–120ms 之间。
+
