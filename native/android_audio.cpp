@@ -21,7 +21,7 @@ aaudio_data_callback_result_t onAudioData(AAudioStream*, void* audio, void*, int
     return AAUDIO_CALLBACK_RESULT_CONTINUE;
 }
 
-void onAudioError(AAudioStream*, aaudio_result_t error)
+void onAudioError(AAudioStream*, void* /*userData*/, aaudio_result_t error)
 {
     __android_log_print(ANDROID_LOG_WARN, "vbamcore", "AAudio error %d", error);
 }

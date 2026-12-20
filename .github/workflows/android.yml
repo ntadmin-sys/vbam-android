@@ -76,7 +76,6 @@ jobs:
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
             --install "platforms;android-35" "build-tools;35.0.0" \
             "ndk;27.0.12077973" "cmake;3.22.1" > /dev/null
-          echo "ndk.dir=$ANDROID_HOME/ndk/27.0.12077973" >> local.properties
           echo "sdk.dir=$ANDROID_HOME" >> local.properties
 
       - name: assembleDebug
