@@ -26,13 +26,13 @@
 			{
 				"command" : 0,
 				"file" : 0,
-				"line" : 104,
+				"line" : 149,
 				"parent" : 0
 			},
 			{
 				"command" : 1,
 				"file" : 0,
-				"line" : 105,
+				"line" : 150,
 				"parent" : 0
 			}
 		]
@@ -69,10 +69,6 @@
 				},
 				{
 					"backtrace" : 2,
-					"define" : "NO_LINK"
-				},
-				{
-					"backtrace" : 2,
 					"define" : "NO_PNG"
 				},
 				{
@@ -101,6 +97,22 @@
 				{
 					"backtrace" : 2,
 					"path" : "/home/user/Doubao/chats/38461262359178754/vbam-android/third_party/visualboyadvance-m/third_party/include/stb"
+				},
+				{
+					"backtrace" : 2,
+					"path" : "/home/user/Doubao/chats/38461262359178754/vbam-android/third_party/visualboyadvance-m/third_party/include/nonstd"
+				},
+				{
+					"backtrace" : 2,
+					"path" : "/home/user/Doubao/chats/38461262359178754/vbam-android/third_party/visualboyadvance-m/third_party/sfml/include"
+				},
+				{
+					"backtrace" : 2,
+					"path" : "/home/user/Doubao/chats/38461262359178754/vbam-android/native/shim"
+				},
+				{
+					"backtrace" : 2,
+					"path" : "/home/user/Doubao/chats/38461262359178754/vbam-android/app/.cxx/Debug/4x3u5b5n/arm64-v8a/gen"
 				}
 			],
 			"language" : "CXX",

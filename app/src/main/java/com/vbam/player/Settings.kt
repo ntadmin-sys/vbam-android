@@ -43,6 +43,10 @@ data class PlayerSettings(
     val saveType: SaveTypeOption = SaveTypeOption.AUTO,
     val gbPalette: Int = 0,
     val gbSystem: Int = 0,
+    // GBA 联机（实验）：0 关 / 1 主机 / 2 加入
+    val linkRole: Int = 0,
+    val linkHost: String = "",
+    val linkPlayers: Int = 2,
     val rtc: Boolean = true,
 )
 
@@ -81,6 +85,9 @@ class SettingsStore(context: Context) {
             }.getOrDefault(d.saveType),
             gbPalette = prefs.getInt("gbPalette", d.gbPalette),
             gbSystem = prefs.getInt("gbSystem", d.gbSystem),
+            linkRole = prefs.getInt("linkRole", d.linkRole),
+            linkHost = prefs.getString("linkHost", d.linkHost) ?: d.linkHost,
+            linkPlayers = prefs.getInt("linkPlayers", d.linkPlayers),
             rtc = prefs.getBoolean("rtc", d.rtc),
         )
     }
@@ -101,6 +108,9 @@ class SettingsStore(context: Context) {
             .putString("saveType", s.saveType.name)
             .putInt("gbPalette", s.gbPalette)
             .putInt("gbSystem", s.gbSystem)
+            .putInt("linkRole", s.linkRole)
+            .putString("linkHost", s.linkHost)
+            .putInt("linkPlayers", s.linkPlayers)
             .putBoolean("rtc", s.rtc)
             .apply()
     }

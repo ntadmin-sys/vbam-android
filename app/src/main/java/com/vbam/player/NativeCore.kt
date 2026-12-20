@@ -36,6 +36,9 @@ object NativeCore {
     external fun nativeSetGbPalette(handle: Long, index: Int)
 
     external fun nativeSetGbSystem(handle: Long, system: Int)
+
+    external fun nativeSetLink(handle: Long, role: Int, host: String, players: Int)
+    external fun nativeLinkStatus(handle: Long): String
     external fun nativeCheatsAdd(handle: Long, kind: Int, code: String, desc: String): Boolean
     external fun nativeCheatsClear(handle: Long)
     external fun nativeCheatsCount(handle: Long): Int

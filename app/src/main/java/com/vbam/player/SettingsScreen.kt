@@ -10,6 +10,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -160,6 +164,45 @@ fun SettingsScreen(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            }
+
+            SectionTitle("GBA 联机（实验）")
+            Column(Modifier.padding(horizontal = 16.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("关闭", "主机", "加入").forEachIndexed { index, name ->
+                        FilterChip(
+                            selected = s.linkRole == index,
+                            onClick = { store.update { it.copy(linkRole = index) } },
+                            label = { Text(name) },
+                        )
+                    }
+                }
+                if (s.linkRole == 2) {
+                    var ip by remember(s.linkHost) { mutableStateOf(s.linkHost) }
+                    Spacer(Modifier.height(6.dp))
+                    OutlinedTextField(
+                        value = ip,
+                        onValueChange = { ip = it },
+                        singleLine = true,
+                        label = { Text("主机 IP，如 192.168.1.20") },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = {
+                            store.update { it.copy(linkHost = ip.trim()) }
+                        }) { Text("保存 IP") }
+                    }
+                }
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "两台设备连同一个 Wi-Fi，一台选「主机」、另一台选「加入」并填主机 IP，" +
+                        "然后双方都重新进入游戏。需要同一款 ROM，且只对支持联机的 GBA 游戏有效" +
+                        "（口袋妖怪火红叶绿/红蓝宝石、马力欧赛车等）。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(6.dp))
             }
 
             SectionTitle("Game Boy 机型")

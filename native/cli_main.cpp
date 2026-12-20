@@ -2,9 +2,11 @@
 // 用法: vbamcli <rom> [帧数] [输出.ppm]
 #include <chrono>
 #include <cstdlib>
+#include <cstring>
 #include <memory>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <thread>
 #include <vector>
 
@@ -43,6 +45,12 @@ int main(int argc, char** argv)
     }
 
     vbam::Engine engine;
+    // VBAM_LINK=server|client 时跑一遍联机链路，验证 InitLink 不会挂住/崩
+    if (const char* lk = std::getenv("VBAM_LINK")) {
+        if (std::strcmp(lk, "server") == 0) engine.setLink(1, "", 2);
+        else if (std::strcmp(lk, "client") == 0)
+            engine.setLink(2, std::getenv("VBAM_LINK_HOST") ? std::getenv("VBAM_LINK_HOST") : "127.0.0.1", 2);
+    }
     if (!engine.loadRom(argv[1], battery, "")) {
         std::fprintf(stderr, "load failed: %s\n", argv[1]);
         return 1;

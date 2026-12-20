@@ -43,21 +43,21 @@
 				{
 					"directoryIndex" : 0,
 					"id" : "vbamcore::@6890427a1f51a3e7e1df",
-					"jsonFile" : "target-vbamcore-Debug-cae806dab9157402b7a0.json",
+					"jsonFile" : "target-vbamcore-Debug-b50265e77abbf7a1618a.json",
 					"name" : "vbamcore",
 					"projectIndex" : 0
 				},
 				{
 					"directoryIndex" : 0,
 					"id" : "vbamcore_jni::@6890427a1f51a3e7e1df",
-					"jsonFile" : "target-vbamcore_jni-Debug-69c3c0da60c47fa7a89d.json",
+					"jsonFile" : "target-vbamcore_jni-Debug-1ef2125d45ee525d1d00.json",
 					"name" : "vbamcore_jni",
 					"projectIndex" : 0
 				},
 				{
 					"directoryIndex" : 0,
 					"id" : "vbamhost::@6890427a1f51a3e7e1df",
-					"jsonFile" : "target-vbamhost-Debug-bfb62dc43001548ea454.json",
+					"jsonFile" : "target-vbamhost-Debug-8bf6c5f07be56a4ef37b.json",
 					"name" : "vbamhost",
 					"projectIndex" : 0
 				}
@@ -67,7 +67,7 @@
 	"kind" : "codemodel",
 	"paths" : 
 	{
-		"build" : "/home/user/Doubao/chats/38461262359178754/vbam-android/app/.cxx/Debug/4x3u5b5n/armeabi-v7a",
+		"build" : "/home/user/Doubao/chats/38461262359178754/vbam-android/app/.cxx/Debug/4x3u5b5n/arm64-v8a",
 		"source" : "/home/user/Doubao/chats/38461262359178754/vbam-android/native"
 	},
 	"version" : 

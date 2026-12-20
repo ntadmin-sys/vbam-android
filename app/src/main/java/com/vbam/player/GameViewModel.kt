@@ -39,6 +39,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         NativeCore.nativeSetVolume(handle, settings.volume)
         NativeCore.nativeSetGbPalette(handle, settings.gbPalette)
         NativeCore.nativeSetGbSystem(handle, settings.gbSystem)
+        NativeCore.nativeSetLink(handle, settings.linkRole, settings.linkHost, settings.linkPlayers)
 
         val info = NativeCore.nativeLoad(
             handle,

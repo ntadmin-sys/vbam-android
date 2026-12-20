@@ -39,6 +39,11 @@ public:
         flashSizeOverride_ = flashSize;
     }
     void setGbPalette(int index);
+    // GBA 联机：role 0 关 / 1 主机 / 2 加入（同 Wi-Fi，局域网 TCP）。
+    // 必须在装载 ROM 时建立链路，进游戏后再改要重进。
+    void setLink(int role, const std::string& host, int players);
+    // "mode=/open=/id=/state=" 一行状态，便于排查
+    std::string linkStatus();
 
     // ---- 金手指（GBA）
     bool addCheat(int kind, const std::string& code, const std::string& desc);
@@ -89,6 +94,10 @@ private:
     int flashSizeOverride_ = 0;  // 0 = 自动（按 ROM 大小猜）
     int gbPalette_ = 0;
     int gbSystem_ = 0;
+    int linkRole_ = 0;
+    int linkPlayers_ = 2;
+    std::string linkHost_;
+    int linkState_ = 0;
 
     std::atomic<long long> frames_{0};
     std::chrono::steady_clock::time_point lastFlush_{};

@@ -16,6 +16,7 @@
 #include "core/gba/gbaEeprom.h"
 #include "core/gba/gbaFlash.h"
 #include "core/gba/gbaGlobals.h"
+#include "core/gba/gbaLink.h"
 #include "core/gba/gbaSound.h"
 
 // ---- 核心要求 embedder 提供的全局（原来由 wx 前端提供）----
@@ -320,6 +321,23 @@ bool Engine::loadRom(const std::string& romPath, const std::string& batteryPath,
         host_.Log(::soundDriver ? "sound: driver installed" : "sound: NULL driver (silent)");
         gba.CPUReset();
         emu_ = &gba;
+
+        // 联机：核心每帧自己会跑 LinkUpdate（GetLinkMode() != LINK_DISCONNECTED 时），
+        // 前端只要在装载时把链路建立起来。模式选 LINK_CABLE_SOCKET（局域网 TCP），
+        // 主机端当 server、加入端填主机 IP。
+        if (linkRole_ != 0) {
+            if (linkRole_ == 1) {
+                EnableLinkServer(true, (linkPlayers_ < 2 ? 2 : linkPlayers_) - 1);
+            } else if (!linkHost_.empty()) {
+                SetLinkServerHost(linkHost_.c_str());
+            }
+            const ConnectionState st = InitLink(LINK_CABLE_SOCKET);
+            linkState_ = static_cast<int>(st);
+            host_.Log(("link: role=" + std::to_string(linkRole_) + " host=" + linkHost_ +
+                       " players=" + std::to_string(linkPlayers_) +
+                       " state=" + std::to_string(linkState_))
+                          .c_str());
+        }
         loadTime_ = std::chrono::steady_clock::now();
         // 打开备份区写追踪：游戏每次写 0x0E000000 区都会累加计数
         g_bkWrite.store(0);
@@ -677,6 +695,29 @@ void Engine::stop()
     // 退出时必须强制落盘：此时可能正处在 2 秒限流窗口内，
     // 按旧逻辑会被直接跳过，玩家刚存的档就丢了。
     flushBattery(true);
+    // 联机链路也要收掉，否则下次进入游戏端口还占着
+    if (linkRole_ != 0) {
+        if (GetLinkMode() != LINK_DISCONNECTED) CloseLink();
+        if (linkRole_ == 1) EnableLinkServer(false, 0);
+    }
+}
+
+void Engine::setLink(int role, const std::string& host, int players)
+{
+    linkRole_ = (role < 0 || role > 2) ? 0 : role;
+    linkHost_ = host;
+    linkPlayers_ = (players < 2 || players > 4) ? 2 : players;
+}
+
+std::string Engine::linkStatus()
+{
+    if (linkRole_ == 0) return "link=off";
+    return "mode=" + std::to_string(static_cast<int>(GetLinkMode())) +
+           " open=" + std::to_string(static_cast<int>(GetOpenLinkMode())) +
+           " id=" + std::to_string(GetLinkPlayerId()) +
+           " state=" + std::to_string(linkState_) +
+           " role=" + std::to_string(linkRole_) +
+           " players=" + std::to_string(linkPlayers_);
 }
 
 void Engine::reset()

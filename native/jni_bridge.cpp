@@ -166,6 +166,31 @@ Java_com_vbam_player_NativeCore_nativeSetVolume(JNIEnv*, jobject, jlong handle, 
 }
 
 JNIEXPORT void JNICALL
+Java_com_vbam_player_NativeCore_nativeSetLink(JNIEnv* env, jobject, jlong handle, jint role,
+                                              jstring host, jint players)
+{
+    if (auto* e = engineFrom(handle)) {
+        std::string h;
+        if (host) {
+            const char* c = env->GetStringUTFChars(host, nullptr);
+            if (c) {
+                h = c;
+                env->ReleaseStringUTFChars(host, c);
+            }
+        }
+        e->setLink(role, h, players);
+    }
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_vbam_player_NativeCore_nativeLinkStatus(JNIEnv* env, jobject, jlong handle)
+{
+    auto* e = engineFrom(handle);
+    const std::string s = e ? e->linkStatus() : std::string("link=off");
+    return env->NewStringUTF(s.c_str());
+}
+
+JNIEXPORT void JNICALL
 Java_com_vbam_player_NativeCore_nativeSetGbSystem(JNIEnv*, jobject, jlong handle, jint v)
 {
     if (auto* e = engineFrom(handle)) e->setGbSystem(v);

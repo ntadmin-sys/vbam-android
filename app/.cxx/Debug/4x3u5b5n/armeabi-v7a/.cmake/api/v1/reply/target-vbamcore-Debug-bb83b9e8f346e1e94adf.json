@@ -28,25 +28,25 @@
 			{
 				"command" : 0,
 				"file" : 0,
-				"line" : 85,
+				"line" : 127,
 				"parent" : 0
 			},
 			{
 				"command" : 1,
 				"file" : 0,
-				"line" : 99,
+				"line" : 144,
 				"parent" : 0
 			},
 			{
 				"command" : 2,
 				"file" : 0,
-				"line" : 88,
+				"line" : 134,
 				"parent" : 0
 			},
 			{
 				"command" : 3,
 				"file" : 0,
-				"line" : 87,
+				"line" : 131,
 				"parent" : 0
 			}
 		]
@@ -57,11 +57,19 @@
 			"compileCommandFragments" : 
 			[
 				{
-					"fragment" : "-g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -Wformat -Werror=format-security  -O3 -ffast-math -fno-limit-debug-info  -fPIC"
+					"fragment" : "-g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -march=armv7-a -mthumb -Wformat -Werror=format-security  -O3 -ffast-math -fno-limit-debug-info  -fPIC"
 				},
 				{
 					"backtrace" : 2,
 					"fragment" : "-O3"
+				},
+				{
+					"backtrace" : 2,
+					"fragment" : "-include"
+				},
+				{
+					"backtrace" : 2,
+					"fragment" : "stdarg.h"
 				},
 				{
 					"fragment" : "-std=gnu++17"
@@ -84,10 +92,6 @@
 				{
 					"backtrace" : 3,
 					"define" : "NO_DEBUGGER"
-				},
-				{
-					"backtrace" : 3,
-					"define" : "NO_LINK"
 				},
 				{
 					"backtrace" : 3,
@@ -119,6 +123,22 @@
 				{
 					"backtrace" : 4,
 					"path" : "/home/user/Doubao/chats/38461262359178754/vbam-android/third_party/visualboyadvance-m/third_party/include/stb"
+				},
+				{
+					"backtrace" : 4,
+					"path" : "/home/user/Doubao/chats/38461262359178754/vbam-android/third_party/visualboyadvance-m/third_party/include/nonstd"
+				},
+				{
+					"backtrace" : 4,
+					"path" : "/home/user/Doubao/chats/38461262359178754/vbam-android/third_party/visualboyadvance-m/third_party/sfml/include"
+				},
+				{
+					"backtrace" : 4,
+					"path" : "/home/user/Doubao/chats/38461262359178754/vbam-android/native/shim"
+				},
+				{
+					"backtrace" : 4,
+					"path" : "/home/user/Doubao/chats/38461262359178754/vbam-android/app/.cxx/Debug/4x3u5b5n/armeabi-v7a/gen"
 				}
 			],
 			"language" : "CXX",
@@ -180,7 +200,29 @@
 				46,
 				47,
 				48,
-				49
+				49,
+				50,
+				51,
+				52,
+				53,
+				54,
+				55,
+				56,
+				57,
+				58,
+				59,
+				60,
+				61,
+				62,
+				63,
+				64,
+				65,
+				66,
+				67,
+				68,
+				69,
+				70,
+				71
 			],
 			"sysroot" : 
 			{
@@ -191,11 +233,19 @@
 			"compileCommandFragments" : 
 			[
 				{
-					"fragment" : "-g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -Wformat -Werror=format-security  -fno-limit-debug-info  -fPIC"
+					"fragment" : "-g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -march=armv7-a -mthumb -Wformat -Werror=format-security  -fno-limit-debug-info  -fPIC"
 				},
 				{
 					"backtrace" : 2,
 					"fragment" : "-O3"
+				},
+				{
+					"backtrace" : 2,
+					"fragment" : "-include"
+				},
+				{
+					"backtrace" : 2,
+					"fragment" : "stdarg.h"
 				},
 				{
 					"fragment" : "-std=gnu11"
@@ -218,10 +268,6 @@
 				{
 					"backtrace" : 3,
 					"define" : "NO_DEBUGGER"
-				},
-				{
-					"backtrace" : 3,
-					"define" : "NO_LINK"
 				},
 				{
 					"backtrace" : 3,
@@ -253,6 +299,22 @@
 				{
 					"backtrace" : 4,
 					"path" : "/home/user/Doubao/chats/38461262359178754/vbam-android/third_party/visualboyadvance-m/third_party/include/stb"
+				},
+				{
+					"backtrace" : 4,
+					"path" : "/home/user/Doubao/chats/38461262359178754/vbam-android/third_party/visualboyadvance-m/third_party/include/nonstd"
+				},
+				{
+					"backtrace" : 4,
+					"path" : "/home/user/Doubao/chats/38461262359178754/vbam-android/third_party/visualboyadvance-m/third_party/sfml/include"
+				},
+				{
+					"backtrace" : 4,
+					"path" : "/home/user/Doubao/chats/38461262359178754/vbam-android/native/shim"
+				},
+				{
+					"backtrace" : 4,
+					"path" : "/home/user/Doubao/chats/38461262359178754/vbam-android/app/.cxx/Debug/4x3u5b5n/armeabi-v7a/gen"
 				}
 			],
 			"language" : "C",
@@ -337,7 +399,29 @@
 				46,
 				47,
 				48,
-				49
+				49,
+				50,
+				51,
+				52,
+				53,
+				54,
+				55,
+				56,
+				57,
+				58,
+				59,
+				60,
+				61,
+				62,
+				63,
+				64,
+				65,
+				66,
+				67,
+				68,
+				69,
+				70,
+				71
 			]
 		}
 	],
@@ -365,6 +449,18 @@
 			"backtrace" : 1,
 			"compileGroupIndex" : 0,
 			"path" : "/home/user/Doubao/chats/38461262359178754/vbam-android/third_party/visualboyadvance-m/src/core/base/null_sound_driver.cpp",
+			"sourceGroupIndex" : 0
+		},
+		{
+			"backtrace" : 1,
+			"compileGroupIndex" : 0,
+			"path" : "/home/user/Doubao/chats/38461262359178754/vbam-android/third_party/visualboyadvance-m/src/core/base/version.cpp",
+			"sourceGroupIndex" : 0
+		},
+		{
+			"backtrace" : 1,
+			"compileGroupIndex" : 0,
+			"path" : "gb_link_stubs.cpp",
 			"sourceGroupIndex" : 0
 		},
 		{
@@ -544,6 +640,36 @@
 		{
 			"backtrace" : 1,
 			"compileGroupIndex" : 0,
+			"path" : "/home/user/Doubao/chats/38461262359178754/vbam-android/third_party/visualboyadvance-m/src/core/gba/gbaLink.cpp",
+			"sourceGroupIndex" : 0
+		},
+		{
+			"backtrace" : 1,
+			"compileGroupIndex" : 0,
+			"path" : "/home/user/Doubao/chats/38461262359178754/vbam-android/third_party/visualboyadvance-m/src/core/gba/linkButtons.cpp",
+			"sourceGroupIndex" : 0
+		},
+		{
+			"backtrace" : 1,
+			"compileGroupIndex" : 0,
+			"path" : "/home/user/Doubao/chats/38461262359178754/vbam-android/third_party/visualboyadvance-m/src/core/gba/internal/gbaLinkStream.cpp",
+			"sourceGroupIndex" : 0
+		},
+		{
+			"backtrace" : 1,
+			"compileGroupIndex" : 0,
+			"path" : "/home/user/Doubao/chats/38461262359178754/vbam-android/third_party/visualboyadvance-m/src/core/gba/internal/gbaSockClient.cpp",
+			"sourceGroupIndex" : 0
+		},
+		{
+			"backtrace" : 1,
+			"compileGroupIndex" : 0,
+			"path" : "/home/user/Doubao/chats/38461262359178754/vbam-android/third_party/visualboyadvance-m/src/core/gba/linkUpnp.cpp",
+			"sourceGroupIndex" : 0
+		},
+		{
+			"backtrace" : 1,
+			"compileGroupIndex" : 0,
 			"path" : "/home/user/Doubao/chats/38461262359178754/vbam-android/third_party/visualboyadvance-m/src/core/gba/debugger-expr-lex.cpp",
 			"sourceGroupIndex" : 0
 		},
@@ -641,6 +767,96 @@
 			"backtrace" : 1,
 			"compileGroupIndex" : 0,
 			"path" : "/home/user/Doubao/chats/38461262359178754/vbam-android/third_party/visualboyadvance-m/src/components/filters_cgb/filters_cgb.cpp",
+			"sourceGroupIndex" : 0
+		},
+		{
+			"backtrace" : 1,
+			"compileGroupIndex" : 0,
+			"path" : "/home/user/Doubao/chats/38461262359178754/vbam-android/third_party/visualboyadvance-m/third_party/sfml/src/SFML/Network/Socket.cpp",
+			"sourceGroupIndex" : 0
+		},
+		{
+			"backtrace" : 1,
+			"compileGroupIndex" : 0,
+			"path" : "/home/user/Doubao/chats/38461262359178754/vbam-android/third_party/visualboyadvance-m/third_party/sfml/src/SFML/Network/TcpSocket.cpp",
+			"sourceGroupIndex" : 0
+		},
+		{
+			"backtrace" : 1,
+			"compileGroupIndex" : 0,
+			"path" : "/home/user/Doubao/chats/38461262359178754/vbam-android/third_party/visualboyadvance-m/third_party/sfml/src/SFML/Network/TcpListener.cpp",
+			"sourceGroupIndex" : 0
+		},
+		{
+			"backtrace" : 1,
+			"compileGroupIndex" : 0,
+			"path" : "/home/user/Doubao/chats/38461262359178754/vbam-android/third_party/visualboyadvance-m/third_party/sfml/src/SFML/Network/SocketSelector.cpp",
+			"sourceGroupIndex" : 0
+		},
+		{
+			"backtrace" : 1,
+			"compileGroupIndex" : 0,
+			"path" : "/home/user/Doubao/chats/38461262359178754/vbam-android/third_party/visualboyadvance-m/third_party/sfml/src/SFML/Network/IpAddress.cpp",
+			"sourceGroupIndex" : 0
+		},
+		{
+			"backtrace" : 1,
+			"compileGroupIndex" : 0,
+			"path" : "/home/user/Doubao/chats/38461262359178754/vbam-android/third_party/visualboyadvance-m/third_party/sfml/src/SFML/Network/Packet.cpp",
+			"sourceGroupIndex" : 0
+		},
+		{
+			"backtrace" : 1,
+			"compileGroupIndex" : 0,
+			"path" : "/home/user/Doubao/chats/38461262359178754/vbam-android/third_party/visualboyadvance-m/third_party/sfml/src/SFML/Network/Http.cpp",
+			"sourceGroupIndex" : 0
+		},
+		{
+			"backtrace" : 1,
+			"compileGroupIndex" : 0,
+			"path" : "/home/user/Doubao/chats/38461262359178754/vbam-android/third_party/visualboyadvance-m/third_party/sfml/src/SFML/Network/Ftp.cpp",
+			"sourceGroupIndex" : 0
+		},
+		{
+			"backtrace" : 1,
+			"compileGroupIndex" : 0,
+			"path" : "/home/user/Doubao/chats/38461262359178754/vbam-android/third_party/visualboyadvance-m/third_party/sfml/src/SFML/System/Clock.cpp",
+			"sourceGroupIndex" : 0
+		},
+		{
+			"backtrace" : 1,
+			"compileGroupIndex" : 0,
+			"path" : "/home/user/Doubao/chats/38461262359178754/vbam-android/third_party/visualboyadvance-m/third_party/sfml/src/SFML/System/Sleep.cpp",
+			"sourceGroupIndex" : 0
+		},
+		{
+			"backtrace" : 1,
+			"compileGroupIndex" : 0,
+			"path" : "/home/user/Doubao/chats/38461262359178754/vbam-android/third_party/visualboyadvance-m/third_party/sfml/src/SFML/System/Err.cpp",
+			"sourceGroupIndex" : 0
+		},
+		{
+			"backtrace" : 1,
+			"compileGroupIndex" : 0,
+			"path" : "/home/user/Doubao/chats/38461262359178754/vbam-android/third_party/visualboyadvance-m/third_party/sfml/src/SFML/System/String.cpp",
+			"sourceGroupIndex" : 0
+		},
+		{
+			"backtrace" : 1,
+			"compileGroupIndex" : 0,
+			"path" : "/home/user/Doubao/chats/38461262359178754/vbam-android/third_party/visualboyadvance-m/third_party/sfml/src/SFML/System/Utils.cpp",
+			"sourceGroupIndex" : 0
+		},
+		{
+			"backtrace" : 1,
+			"compileGroupIndex" : 0,
+			"path" : "/home/user/Doubao/chats/38461262359178754/vbam-android/third_party/visualboyadvance-m/third_party/sfml/src/SFML/System/Unix/SleepImpl.cpp",
+			"sourceGroupIndex" : 0
+		},
+		{
+			"backtrace" : 1,
+			"compileGroupIndex" : 0,
+			"path" : "/home/user/Doubao/chats/38461262359178754/vbam-android/third_party/visualboyadvance-m/third_party/sfml/src/SFML/Network/Unix/SocketImpl.cpp",
 			"sourceGroupIndex" : 0
 		}
 	],

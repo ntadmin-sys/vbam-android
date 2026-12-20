@@ -28,6 +28,8 @@ set(VBAM_CORE_SOURCES
     ${VBAM_CORE_DIR}/core/base/file_util_libretro.cpp
     ${VBAM_CORE_DIR}/core/base/internal/memgzio.c
     ${VBAM_CORE_DIR}/core/base/null_sound_driver.cpp
+    ${VBAM_CORE_DIR}/core/base/version.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/gb_link_stubs.cpp
     ${VBAM_CORE_DIR}/core/base/system.cpp
     ${VBAM_CORE_DIR}/core/base/patch.cpp
 
@@ -59,6 +61,11 @@ set(VBAM_CORE_SOURCES
     ${VBAM_CORE_DIR}/core/gba/gbaPrint.cpp
     ${VBAM_CORE_DIR}/core/gba/gbaRtc.cpp
     ${VBAM_CORE_DIR}/core/gba/gbaSound.cpp
+    ${VBAM_CORE_DIR}/core/gba/gbaLink.cpp
+    ${VBAM_CORE_DIR}/core/gba/linkButtons.cpp
+    ${VBAM_CORE_DIR}/core/gba/internal/gbaLinkStream.cpp
+    ${VBAM_CORE_DIR}/core/gba/internal/gbaSockClient.cpp
+    ${VBAM_CORE_DIR}/core/gba/linkUpnp.cpp
     ${VBAM_CORE_DIR}/core/gba/debugger-expr-lex.cpp
     ${VBAM_CORE_DIR}/core/gba/debugger-expr-yacc.cpp
     ${VBAM_CORE_DIR}/core/gba/internal/gbaBios.cpp
@@ -82,21 +89,59 @@ set(VBAM_CORE_SOURCES
 
 )
 
-add_library(vbamcore STATIC ${VBAM_CORE_SOURCES})
+# 核心的 version.cpp 要 core/base/version_gen.h，官方由 CMake 从 .in 生成，这里照做。
+set(VBAM_VERSION "2.7-native")
+set(VBAM_VERSION_RELEASE 1)
+set(VBAM_REVISION "")
+set(VBAM_WIN_VERSION "2,7,0,0")
+configure_file(${VBAM_CORE_DIR}/core/base/version_gen.h.in
+    ${CMAKE_CURRENT_BINARY_DIR}/gen/core/base/version_gen.h @ONLY)
 
-target_include_directories(vbamcore PUBLIC ${VBAM_SRC} ${VBAM_SRC}/src ${VBAM_SRC}/third_party/include ${VBAM_SRC}/third_party/include/stb)
+# fork 里的 SFML 头文件按 "../../SFML/Network/..." 相对引用（大小写敏感的文件系统上需要
+# sfml/SFML 指向 include/SFML 的链接）；上游仓库没有这个链接，构建时补上，不放仓库里。
+if(NOT EXISTS ${VBAM_SRC}/third_party/sfml/SFML)
+    execute_process(COMMAND ${CMAKE_COMMAND} -E create_symlink
+        include/SFML ${VBAM_SRC}/third_party/sfml/SFML)
+endif()
+
+# fork 里的 gbaLink.cpp 依赖补丁版 SFML 的 Network/System 子集，这里只编用得上的翻译单元。
+set(SFML_DIR ${VBAM_SRC}/third_party/sfml/src/SFML)
+set(VBAM_SFML_SOURCES
+    ${SFML_DIR}/Network/Socket.cpp
+    ${SFML_DIR}/Network/TcpSocket.cpp
+    ${SFML_DIR}/Network/TcpListener.cpp
+    ${SFML_DIR}/Network/SocketSelector.cpp
+    ${SFML_DIR}/Network/IpAddress.cpp
+    ${SFML_DIR}/Network/Packet.cpp
+    ${SFML_DIR}/Network/Http.cpp
+    ${SFML_DIR}/Network/Ftp.cpp
+    ${SFML_DIR}/System/Clock.cpp
+    ${SFML_DIR}/System/Sleep.cpp
+    ${SFML_DIR}/System/Err.cpp
+    ${SFML_DIR}/System/String.cpp
+    ${SFML_DIR}/System/Utils.cpp
+    ${SFML_DIR}/System/Unix/SleepImpl.cpp
+    ${SFML_DIR}/Network/Unix/SocketImpl.cpp
+)
+
+add_library(vbamcore STATIC ${VBAM_CORE_SOURCES} ${VBAM_SFML_SOURCES})
+
+# 联机代码（gbaLink.cpp）用 fork 里打过补丁的 SFML：头文件按 ../../SFML/... 相对引用，
+# 且 TcpSocket.hpp 引的是 nonstd/optional.hpp，所以两个目录都要进 include path。
+target_include_directories(vbamcore PUBLIC ${VBAM_SRC} ${VBAM_SRC}/src ${VBAM_SRC}/third_party/include
+    ${VBAM_SRC}/third_party/include/stb ${VBAM_SRC}/third_party/include/nonstd
+    ${VBAM_SRC}/third_party/sfml/include ${CMAKE_CURRENT_SOURCE_DIR}/shim ${CMAKE_CURRENT_BINARY_DIR}/gen)
 target_compile_definitions(vbamcore PUBLIC
     __LIBRETRO__
     FINAL_VERSION
     C_CORE
     NO_DEBUGGER
     NO_PNG
-    NO_LINK
     AFFINE_BG_UNIFIED
     VBAM_VERSION="2.2.3-native"
 )
 # 大数组/热循环，开 O2 以上；release 时用 -O3
-target_compile_options(vbamcore PRIVATE -O3)
+target_compile_options(vbamcore PRIVATE -O3 -include stdarg.h)
 
 # ---------------------------------------------------------------------------
 # 主机层 + 前端
