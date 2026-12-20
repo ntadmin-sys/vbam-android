@@ -89,6 +89,19 @@ vbam-android/
 
 ## 5. 界面设计（原生部分）
 
+### 0.2 修复记录
+
+初版装到真机上暴露了四个问题，都已修：
+
+| 现象 | 原因 | 修法 |
+|---|---|---|
+| 画面被拉长 | 顶点着色器声明了 `uAspect`/`uFit` 但**从未使用**，四边形永远铺满 surface | 着色器改为 `gl_Position = vec4(aPos * uScale, ...)`，CPU 端按 3:2 算缩放，新增 适应/整数倍/拉伸 三档 |
+| 一打开就横屏 | 清单里写死 `screenOrientation="sensorLandscape"` | 删掉该属性：游戏库竖屏，进游戏按设置自动转横屏，退出恢复 |
+| 没有设置菜单 | 只有游戏内一个底部弹窗 | 新增独立设置页（画面/操作/方向/关于），顶栏与游戏内都能进，SharedPreferences 持久化 |
+| 布局混乱 | 手柄 L/R 行与顶部按钮抢同一块区域，且没处理系统栏内边距 | 手柄拆成五个互不重叠的区，L/R 下移 44dp 让位；统一 `WindowInsets.safeDrawing`；顶栏改半透明胶囊 |
+
+
+
 - **游戏库**：`OpenDocumentTree` 选一个目录（持久授权），递归 4 层扫 `.gba/.gb/.gbc`，点开时拷进 `files/roms/`（核心只认真实路径），同名同大小跳过。
 - **游戏画面**：`GLSurfaceView`(GLES3) + `AndroidView`，每帧只在 `nativeFrameSeq` 变化时传一次纹理，着色器做整数倍/等比留边和可选的 LCD 栅格。
 - **虚拟手柄**：Compose 画的半透明按键，`pointerInput` 的 `awaitFirstDown / waitForUpOrCancellation` 直接读写 C++ 的按键掩码，不经过状态重组，不会掉帧。

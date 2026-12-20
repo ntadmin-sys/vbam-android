@@ -15,8 +15,8 @@ android {
         applicationId = "com.vbam.player"
         minSdk = 26          // AAudio
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1"
+        versionCode = 2
+        versionName = "0.2"
 
         ndk {
             // 只打现代手机需要的两种，安装包更小
